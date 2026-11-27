@@ -1,4 +1,4 @@
-# 10. 외부 AI 표준안 대조
+# 외부 AI 표준안 대조 (go-ai-first 근거 문서)
 
 외부 AI가 조사한 `CLAUDE.md`(AI-First 개발 표준)를 이 표준과 대조했다. 그 자료의 수치와 구조는 우리 저장소 8개로 검증되지 않았다. 그래서 반영한 항목에는 모두 `(외부 자료, 미검증)`을 붙였다.
 
@@ -17,7 +17,7 @@
 ## 2. 반영하지 않은 항목
 | 외부 자료 항목 | 판단 | 이유 |
 |---|---|---|
-| 이름 있는 SQL 런타임 로더(`queries.Get`), `GetContext`/`SelectContext`, 구조체 `db` 태그 | 반영 안 함 | 이 API는 sqlx 계열이고 sqlc에는 없다. 서비스형은 sqlc + pgx로 확정됐다(GO-DB-01·02). 런타임 로더·레지스트리로 가면 생성물 diff 검증과 컴파일 시점 타입 검사를 잃는다 |
+| 이름 있는 SQL 런타임 로더(`queries.Get`), `GetContext`/`SelectContext`, 구조체 `db` 태그 | 반영 안 함 | 이 API는 sqlx 계열이고 sqlc에는 없다. 서비스형은 sqlc + pgx로 확정됐다(GO-DB-01). 런타임 로더·레지스트리로 가면 생성물 diff 검증과 컴파일 시점 타입 검사를 잃는다 |
 | "sqlc 자체는 이름 있는 SQL 파일 파싱을 제공하지 않는다" | **사실과 다름** | sqlc는 쿼리마다 `-- name: <name> <command>` 주석을 요구한다. 예를 들어 `-- name: GetAuthor :one`에서 `func (q *Queries) GetAuthor(ctx, id) (Author, error)`를 생성한다(docs.sqlc.dev "Query annotations"). 공식 튜토리얼의 `query.sql` 한 파일에는 GetAuthor·ListAuthors·CreateAuthor·UpdateAuthor·DeleteAuthor 5개 쿼리가 들어 있다(docs.sqlc.dev "Getting started with PostgreSQL"). 모델별 SQL 파일·쿼리 이름·한 모듈 소유라는 원래 의도는 sqlc만으로 충족된다(GO-ST-01) |
 | `pgx/stdlib`(database/sql 드라이버)로 래핑 | 반영 안 함 | `malgn.Tx`는 fn에 `pgx.Tx`를 넘긴다(`api/db.go:50`). `malgn check` R-DB-DRIVER는 `database/sql` import를 금지한다. 네이티브 pgx를 쓴다 |
 | Chi / `net/http` 자유 선택 | 반영 안 함 | 서비스형 코어를 malgn-go(ServeMux)로 강제한다는 결정과 충돌한다. 장비형은 wall·access의 chi를 허용 사례로 둔다 |
@@ -31,7 +31,7 @@
 |---|---|---|
 | 권한 정책이 없는 라우트는 등록 시점 panic | GO-API-01 | wall·vault·access |
 | 공개 경로 정확 집합 테스트 | GO-SEC-01 | wall·scan·access·vpn |
-| 체크섬 마이그레이션, 드리프트·too-new 시 기동 거부 | GO-DB-14 | 8곳 |
+| 체크섬 마이그레이션·드리프트 시 기동 거부, too-new 거부 | GO-DB-13·14 | 체크섬: go·vpn·wall·vault·access. too-new 거부: 장비형 vpn·wall·vault(access는 복원). 서비스형 malgn-go 러너에는 없음(선결 4) |
 | 실DB 테스트 skip 금지 | GO-TST-03 | kc·scan(go·cloud skip 사례) |
 | 검사기 자기시험(위반 샘플·대상 0개 FAIL) | GO-TST-10 | kc·vpn·access·wall |
 | 실기 증빙 게이트 + 결과 메타 판정 | GO-TST-14·15 | vpn·access 사고 |

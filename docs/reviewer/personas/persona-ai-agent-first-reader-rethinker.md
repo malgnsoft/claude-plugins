@@ -33,3 +33,4 @@ reviewer-persona-panel-standard §5의 "구조적 제언 (Rethink)" 표(현재 �
 
 ## 적용 이력 (Application Log)
 - 2026-11-27 / target_id `go-ai-first-docs-20261127` / 1차(최초, 풀패널) / `docs/reviewer/review-go-ai-first-docs-20261127.md` — 규칙 레지스트리화, 체크리스트→템플릿, 규모·테넌시 프로필 축에 집중.
+- 2026-11-27 / target_id `go-ai-first-docs-20261127` / 2차(풀패널, 재사용) / `docs/reviewer/review-go-ai-first-docs-r2-20261127.md` — 스킬 분할안 분량 실현성, 외부 자료 반영분의 확정 승격 여부, 표기 체계 재설계 제언.

@@ -9,7 +9,7 @@
   - 문서와 검사기는 같은 ID를 쓴다(GO-WF-07).
 - 위반 시: cloud의 "폴더 이동 시 6곳 동시 수정"은 사람 기억에 맡긴 문서 규칙이다. deploy_test가 이 중 일부만 검사한다.
 - 강제 수단:
-  - go `malgn check`는 11개 규칙을 AST(`gocheck.go:3-9`)와 정규식(`sqlcheck.go:10-14`)으로 검사한다.
+  - go `malgn check`는 11개 규칙을 AST(`gocheck.go` 규칙 함수, 예 `:170-180`)와 정규식(`sqlcheck.go:10-14`)으로 검사한다.
   - access `patterncheck`는 예외를 `allow.txt`에 검토 ID와 함께 기록하게 한다.
 
 ## AIF-02. 기능을 끼울 자리는 하나로 고정한다

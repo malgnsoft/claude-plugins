@@ -34,3 +34,4 @@ reviewer-persona-panel-standard §5 형식. "강제 주장 / 실재 여부 / 판
 
 ## 적용 이력 (Application Log)
 - 2026-11-27 / target_id `go-ai-first-docs-20261127` / 1차(최초, 풀패널) / `docs/reviewer/review-go-ai-first-docs-20261127.md` — 강제 주장 실재성, scan 경계 테스트 구현 방식(regex), 목 금지 범위, 결과 메타 판정 주체, 규칙 ID 부재에 집중.
+- 2026-11-27 / target_id `go-ai-first-docs-20261127` / 2차(풀패널, 재사용) / `docs/reviewer/review-go-ai-first-docs-r2-20261127.md` — 규칙 ID 정의·참조 정합, 강제 표시 누락·과장(R-TX-EXTERNAL 탐지 범위, GO-TST-18) 점검.

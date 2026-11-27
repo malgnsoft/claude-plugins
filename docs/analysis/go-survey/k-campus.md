@@ -36,7 +36,7 @@
 - 표면 2개 호스트 분리(www/admin), 세션 subject 접두사 `u:`/`a:`/`m:`로 종류 구분(routes.go:45-52). 관리자: Cloudflare Access JWT 검증(`httpkit/access.go:206,305`) + 세션 + 역할 + TOTP. 관리자 계정은 HTTP 경로 없이 CLI로만 생성(`main.go:6`). 운영 MCP는 `/api/v1/admin/ops/` 전용 + 운영자 bearer 토큰·scope(routes.go:51,55, `x-operator-scope` 스펙 대조).
 - fail-closed 기본: 설정 오류 시 기동 중단(main.go:68-73), Access 검증기 nil이면 관리자 요청 전부 거부(routes.go:128), 결제 제공자 미설정 시 주문 불가(checkout/service.go:68).
 - 레이트리밋: 라우트군별 버킷 18종(routes.go:93-114), IPv6 /64 단위 키(`httpkit/ratelimit.go:12-22`). 프레임워크 인메모리 리미터 기반 → 다중 인스턴스 시 공유 안 됨(코드상 추론, 운영 영향 미확인).
-- 결제 웹훅: SHA512 서명 상수시간 검증 후에도 본문 불신, 제공자 상태 재조회(`adapters/payment/midtrans.go:414-417`). 금액·통화 불일치·주문 불명·구성 불일치는 지급 없이 audit+200(service.go:445-491 — 재시도 폭주 방지).
+- 결제 웹훅: SHA512 서명 상수시간 검증 후에도 본문 불신, 제공자 상태 재조회(`adapters/payment/midtrans.go:418-421`). 금액·통화 불일치·주문 불명·구성 불일치는 지급 없이 audit+200(service.go:445-491 — 재시도 폭주 방지).
 - 보안 테스트: `host_isolation_test.go` H1~H11(쿠키 host-only·표면 결속·Access JWT), `token_leak_test.go`(URL·액세스로그에 비밀 없음), `admin_role_matrix_test.go`(역할 매트릭스 동결).
 - 이력: 기능별 보안 점검 보고서 12건(`docs/security/`), 보안 반영 fix 커밋 다수(예: "P2-5 보안 점검 반영 — 유료 판정 Tx 전달(M1)…", "이메일 인증 보안 감사 M-01·L-03·L-04·L-07 수정"). Critical/High 잔존 보고는 미발견.
 
