@@ -45,9 +45,10 @@ func (r *Router) Handle(method, path string, p Policy, h http.HandlerFunc) {
   - DB 에러는 저장 계층에서 드라이버 코드나 센티널로 바꾼다. 문자열 `Contains` 매핑은 쓰지 않는다.
   - 500은 `internal_error`만 응답하고, 상세는 로그에만 남긴다(조사한 사내 저장소 전부 공통).
   - 함수 하나로만 응답하는지와 매핑 규칙은 규율이다.
-- **GO-API-07 [공통]** (규율, 미결 2) 봉투는 위 형식을 쓴다.
+- **GO-API-07 [공통]** (규율, 미결 2) 봉투는 위 형식을 쓴다. [서비스]는 아래 예외를 따른다.
   - 필드 이름이 다른 봉투(`reason_code`·`details`, error 밖의 `request_id`, `{ok,data}`)는 이행 대상이다.
   - 문자열 봉투(malgn-go의 `{"error":"..."}`, `CODE:detail`)에는 안정된 code가 없어서 i18n·테스트와 기계적으로 대조할 수 없다. malgn-go 구조화 에러 전환이 과제다(`principles.md` "malgn-go 현재 공백" 2).
+  - **[서비스] 예외 — 프레임워크 봉투 하나만 쓴다.** 에러는 `malgn.WriteError`(상태는 `malgn.NewHTTPError`)로만 낸다. 프레임워크가 404·503·504·500을 `{"error":"..."}` 문자열로 직접 내므로, 앱이 위 구조화 봉투를 따로 내면 한 API에 두 형식이 섞인다. code·`fields`·봉투 안 `request_id`와 code↔스펙 대조(GO-API-08)는 프레임워크 전환 전까지 "미충족(malgn-go 선결 과제)"으로 보고한다.
 - **GO-API-08 [공통]** (강제: 에러 code↔스펙 enum 대조 테스트) code 어휘의 정본은 패키지 하나(`apierr` 등)에 둔다.
   - 선례: `TestErrorCodesMatchSpec`. 프런트 i18n 키도 같은 enum과 대조할 수 있다.
 - **GO-API-09 [공통]** (규율) 존재하지 않는 경로와 다른 조직의 id에는 똑같이 404를 낸다. 등록되지 않은 /api 경로도 JSON 404·405로 응답한다.
@@ -66,7 +67,7 @@ func (r *Router) Handle(method, path string, p Policy, h http.HandlerFunc) {
   - 취약점을 피하려고 우회 코드를 쓸 때는 사유와 수정 버전을 주석에 남긴다. 툴체인은 go1.27.4 이상으로 고정한다. GO-2026-6859를 피하려고 LimitReader로 우회한 코드가 있는데, 이 취약점은 go1.27.4에서 수정됐다. 이 버전·취약점 ID는 외부 사실이라 새 취약점이 나오면 기준 버전도 함께 올린다.
 
 ## 5. 낙관적 잠금·장기 작업
-- **GO-API-12 [공통]** (규율) 변경 API는 ETag를 내보내고 If-Match를 요구한다.
+- **GO-API-12 [공통]** (제안) 변경 API는 ETag를 내보내고 If-Match를 요구한다. 선례 1곳이고 malgn-go 지원이 없다 — 채택을 선언한 저장소만 건다. [서비스]에 428을 기본으로 강제하지 않는다.
   - If-Match가 없으면 428, 값이 다르면 412다.
   - 412를 받은 프런트는 최신본을 다시 받아 병합한다. 그대로 다시 저장하면 필드가 유실된다.
   - 이 흐름에는 회귀 테스트를 둔다.

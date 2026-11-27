@@ -86,7 +86,7 @@
 - `structure.md` — GO-ST: 디렉터리·명칭, handler→service→저장소 3단, DB 연결 소유(R-DB-DRIVER), 의존 허용 목록, 크기·복잡도, 조립·버전 고정
 - `db-migrations.md` — GO-DB: sqlc + pgx(확정)·장비형 database/sql, 쓰기 관문·Tx 안 외부 호출 금지, malgn-go 모드별 테넌트 격리, SQLite 연결 규칙, 마이그레이션 러너·동결
 - `api-contract.md` — GO-API: 정책 필수 라우트 등록, OpenAPI↔라우트 양방향 대조, 에러 봉투, 입력 검증 4단계, ETag/If-Match, Nuxt 계약 동기화
-- `security.md` — GO-SEC: 전역 게이트·공개 경로 집합, 세션·CSRF·보안 헤더·CORS·MFA, 권한·IDOR, 외부 호출·시크릿, 프록시 헤더, 감사 로그, 로그인 잠금
+- `security.md` — GO-SEC: 전역 게이트·공개 경로 집합, 세션·CSRF·보안 헤더·CORS·MFA, 권한·IDOR, 외부 호출·시크릿, 프록시 헤더, 감사 로그, 로그인 잠금·비밀번호 해시
 - `testing-gates.md` — GO-TST: 실DB·fake, 매트릭스, 검사기 자기시험, 래칫·예외 절차, 단일 게이트·결과 메타, 실기 증빙, 구조 커버리지
 - `ops.md` — GO-OPS: 타임아웃 관계, 종료 순서, 멱등·lease 큐, 속도 제한, 헬스·설정 검증, slog 로그, 배포·릴리스·백업
 - `ai-workflow.md` — GO-WF: 슬라이스·완료 조건, 리뷰 라운드, 워크트리·병렬, CLAUDE.md 문서 예산, 문서 비대화 방지, 드리프트 대조

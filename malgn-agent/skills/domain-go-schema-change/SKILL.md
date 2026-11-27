@@ -18,7 +18,7 @@ description: 맑은소프트 Go 웹 저장소의 쿼리·트랜잭션·테넌트
 - 그 밖의 작업 유형은 Skill `domain-go-new-repo`의 "go-web knowledge 지도"를 본다.
 
 ## 절차
-1. **형태부터 가른다.** 서비스형(PostgreSQL·malgn-go)이면 [서비스] 항목, 장비형(SQLite 단일 테넌트)이면 [장비] 항목만 쓴다. 장비형에 tenant·PG 패키지를 들이면 FAIL이고(GO-DB-11), 서비스형에 `database/sql`을 들이면 R-DB-DRIVER가 FAIL이다.
+1. **형태부터 가른다.** 서비스형(PostgreSQL·malgn-go)이면 [서비스] 항목, 장비형(SQLite 단일 테넌트)이면 [장비] 항목만 쓴다. 서비스형에 `database/sql`을 들이면 R-DB-DRIVER가 FAIL이다. 장비형은 tenant·PG 패키지를 들이지 않고(GO-DB-11), sqlite 드라이버 import는 저장 패키지에만 둔다(GO-ST-05) — 둘 다 규율이며, 저장소에 import 검사가 있을 때만 FAIL로 잡힌다.
 2. 서비스형이면 저장소 `CLAUDE.md`의 malgn-go 모드(single/schema/multi)를 읽고 그 모드 행의 규칙만 적용한다(GO-DB-09).
 3. 마이그레이션은 새 번호 파일로만 추가한다. 적용된 파일을 고치지 않는다(GO-DB-14·15).
 4. 아래 체크리스트를 돌리고 실DB 테스트(skip 0)로 확인한다.
@@ -33,8 +33,8 @@ description: 맑은소프트 Go 웹 저장소의 쿼리·트랜잭션·테넌트
 
 ## 체크리스트 — [장비]
 - [ ] GO-DB-03 `database/sql` + 수기 SQL + `?` 바인딩. 호출자 문자열을 SQL에 넣지 않고, 동적 IN도 고정 목록으로만.
-- [ ] GO-DB-11 쓰기 1연결 `_txlock=immediate`·읽기 `query_only` 4연결, `busy_timeout 5000`·`foreign_keys`, pragma 되읽어 불일치·비WAL 거부, 파일 0600·디렉터리 0700 아니면 거부, BUSY 3회 백오프, PG·tenant import FAIL.
-- [ ] GO-DB-13 serve는 **검증만** — 미적용·드리프트·DB가 더 새 버전이면 기동 거부. 적용 경로를 명시((a) 특권 migrate 단계 권장), 적용 전 백업, serve는 복원하지 않는다.
+- [ ] GO-DB-11 쓰기 1연결 `_txlock=immediate`·읽기 `query_only` 4연결, `busy_timeout 5000`·`foreign_keys`, pragma 되읽어 불일치·비WAL 거부, 파일 0600·디렉터리 0700 아니면 거부(또는 0600으로 좁힌 뒤 경보), BUSY 3회 백오프, PG·tenant import 금지.
+- [ ] GO-DB-13 serve는 **검증만** — 미적용·드리프트·DB가 더 새 버전이면 기동 거부. 적용 경로를 명시((a) 특권 migrate 단계 권장, (b) 기동 절차에서 serve 진입 전 적용 단계 — 어느 쪽이든 serve 자체는 검증만), 적용 전 백업, serve는 복원하지 않는다.
 
 ## 체크리스트 — [공통]
 - [ ] GO-DB-04 목록은 키셋 커서 + `limit+1`, 상한 200.
@@ -42,7 +42,7 @@ description: 맑은소프트 Go 웹 저장소의 쿼리·트랜잭션·테넌트
 - [ ] GO-DB-07 Tx 안 외부 호출(HTTP·LLM·메일·exec·파일) 금지 — Tx 밖에서 호출하고 짧은 Tx로 반영, 외부 반영은 같은 Tx의 outbox. 외부 호출 시간이 요청 데드라인을 넘으면 GO-OPS-02(Skill `domain-go-ops`)로 워커·202 job 분리를 본다. R-TX-EXTERNAL은 Tx 리터럴 안 `net/http`·`os` 파일 호출만 잡고 LLM·`net/smtp`·`os/exec`·인터페이스 경유·이름 있는 fn은 규율이다.
 - [ ] GO-DB-08 관문 순서: 재인가 → fn → 같은 tx 감사 → 커밋 → 분리 ctx 후처리. 롤백은 `WithoutCancel` 5s, 잠금 순서 문서화, 큐는 `SKIP LOCKED` + lease(SQLite는 조건부 `UPDATE … RETURNING`).
 - [ ] GO-DB-12 번호 1..N 연번 (미결 1) — [장비]는 러너가 강제, [서비스]는 공백.
-- [ ] GO-DB-14 전진 전용(down 미실행), `schema_migrations`에 sha256·변경 시 거부, 판정은 적용 **전**, 파일마다 단일 Tx, 적용 후 `foreign_key_check`.
+- [ ] GO-DB-14 전진 전용(down 미실행), `schema_migrations`에 sha256·변경 시 거부, 판정은 적용 **전**, 파일마다 단일 Tx, [장비] 적용 후 `foreign_key_check`.
 - [ ] GO-DB-15 마이그레이션 동결 테스트(`frozen.sha256`), 리뷰 라운드마다 `_r1` 파일을 늘리지 않는다, 신규 적용·2회 적용·시드 2회 무해 테스트.
 
 ## 채택을 선언한 경우에만 (확정 규칙 아님)

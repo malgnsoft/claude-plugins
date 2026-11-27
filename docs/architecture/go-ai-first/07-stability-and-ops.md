@@ -8,10 +8,11 @@
     - vault 10/30/30/60s·16KiB(`appsrv.go:358-361`)
     - access(`serve.go:623-624`)
     - scan(`main.go:99-100`)
-  - 공백: malgn-go에는 ReadHeader·Idle·MaxHeaderBytes만 있다(`server.go:39-44`). 09 §3 선결 3에서 다룬다.
+  - [서비스] 프레임워크 공백: malgn-go는 `http.Server`를 내부에서 만들고(`app.go:224`, `server.go:39-44`) 서버 필드를 여는 `Option`이 없다(`app.go:54-71`). ReadHeader·Idle·MaxHeaderBytes만 있다. 앱은 `ReadTimeout`·`WriteTimeout`을 채울 수 없으므로 우회하지 않고 미충족으로 보고한다. 09 §3 선결 3에서 다룬다.
+  - 스트리밍(SSE·대용량 다운로드) 응답은 예외다. 그 핸들러에서만 `http.ResponseController`로 쓰기 데드라인을 늘리고 사유를 주석에 적는다(제안).
   - 한계값은 값마다 정본 1곳에 둔다. 패키지별 `limits.go`가 그 자리다(kc `httpkit/limits.go`, scan `safety/limits.go`, wall `events/limits.go`).
   - 값을 바꿀 때 함께 고칠 파일은 주석에 적는다(scan `timeouts.go:16`).
-- **GO-OPS-02 [공통]** (규율) 타임아웃 사이에는 `외부 호출 < 요청 데드라인 < WriteTimeout` 관계가 성립해야 한다. 이 범위를 넘는 작업은 워커나 202 job(GO-API-13)으로 보낸다.
+- **GO-OPS-02 [공통]** (규율) 타임아웃 사이에는 `외부 호출 < 요청 데드라인 < WriteTimeout` 관계가 성립해야 한다([서비스]는 `WriteTimeout`이 없으니 `외부 호출 < 요청 데드라인(기본 30s)`까지만). 이 범위를 넘는 작업은 워커나 202 job(GO-API-13)으로 보낸다.
   - 위반 사례: kc는 LLM 호출 타임아웃이 90s인데(`limits.go:37`), go 요청 데드라인은 30s다(`middleware.go:174-182`).
 
 ## 2. 종료·장애 격리

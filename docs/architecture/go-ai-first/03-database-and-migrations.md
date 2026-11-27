@@ -55,12 +55,12 @@ return malgn.Tx(ctx, func(tx pgx.Tx) error {
   - 역할은 owner/app/worker로 나눈다.
   - 앱이 쓰면 안 되는 테이블은 GRANT와 트리거로 이중으로 막는다(scan RV-492 → `findings_guard`).
   - 세션 타임아웃: idle-in-tx 10s, tx 120s, lock 10s(scan `timeouts.go:17-21`).
-- **GO-DB-11 [장비]** (강제: pragma·WAL·파일 권한 불일치 시 기동 거부) SQLite 연결 규칙. 선례: wall `store.go:145`, vault `database.go:143-166`.
+- **GO-DB-11 [장비]** (강제: pragma·WAL·파일 권한 불일치 시 기동 거부 또는 교정 후 경보) SQLite 연결 규칙. 선례: wall `store.go:145`, vault `database.go:143-166`.
   - 쓰기는 1연결 `_txlock=immediate`, 읽기는 `query_only` 4연결로 연다. `busy_timeout 5000`과 `foreign_keys`를 켠다(vpn `sqlite.go:22-27`, wall `store.go:58-63`).
   - pragma는 설정 후 되읽어 대조하고, 다르면 거부한다. WAL이 아니어도 거부한다.
-  - 파일이 0600, 디렉터리가 0700이 아니면 거부한다(wall `store.go:156-199`).
+  - 파일이 0600, 디렉터리가 0700이 아니면 거부한다(wall `store.go:156-199`). access는 기존 파일을 0600으로 좁힌 뒤 경보한다(`store.go:154-155`).
   - BUSY가 나면 백오프하며 3회 재시도한다(vpn).
-  - PG·tenant 패키지를 import하면 FAIL한다(access `importcheck/main.go:6`).
+  - PG·tenant 패키지는 import하지 않는다(규율). FAIL시키는 선례는 access 1곳이다(`importcheck/main.go:6`).
 
 ## 4. 마이그레이션
 - **GO-DB-12 [공통]** (강제(부분): [장비] 러너 연번 검사 / [서비스] 공백, 미결 1) 번호는 1..N 연번이어야 한다. 선례: vpn `migrate.go:68-72`, wall, vault.
@@ -70,7 +70,7 @@ return malgn.Tx(ctx, func(tx pgx.Tx) error {
   - DB가 바이너리보다 새 버전이다.
   - 적용 경로는 저장소마다 명시한다. (a)를 권장한다.
     - (a) 특권 migrate 단계에서 적용한다. vpn `main.go:202-205`, access `serve.go:166-176`(dev만 자동).
-    - (b) 기동할 때 자동 적용한다. wall `store.go:89`, vault `appsrv.go:260`.
+    - (b) 기동 절차에서 serve에 들어가기 **전에** 적용 단계를 먼저 돌린다. wall `store.go:89`, vault `appsrv.go:260`. serve 자체는 (a)·(b) 어느 쪽이든 검증만 한다.
   - 적용 전에는 백업한다.
   - (a)의 migrate 단계에서 직전 백업을 복원하는 기능은 선택이다(access `migrate.go:347-349`, (제안)). serve는 어떤 경우에도 복원하지 않고 거부만 한다.
 - **GO-DB-14 [공통]** (강제(부분): 러너 기동 거부) 러너 규칙.
@@ -78,7 +78,7 @@ return malgn.Tx(ctx, func(tx pgx.Tx) error {
   - `schema_migrations`에 sha256을 저장하고, 적용된 파일이 바뀌면 거부한다. go(`tenantmigrate.go:117-133`)·vpn·wall·vault·access 모두 해당한다.
   - **DB가 바이너리보다 새 버전이면 거부**: [장비] vpn `ErrUnknownMigration`·wall `ErrSchemaTooNew`·vault. access는 복원으로 처리한다. **[서비스] 공백**: malgn-go 러너는 바이너리 목록만 돌기 때문에 DB에만 있는 버전을 무시한다(`tenantmigrate.go:117-137,246-270`). 그래서 옛 이미지로 롤백하면 새 스키마 위에서 조용히 돈다. 해결은 09 §3 선결 4.
   - 판정은 적용 **전**에 한다(wall `migrate.go:142-161`).
-  - 파일마다 단일 Tx로 적용한다. 적용 후 `foreign_key_check`를 돈다(vpn).
+  - 파일마다 단일 Tx로 적용한다. [장비] 적용 후 `foreign_key_check`(SQLite 전용)를 돈다(vpn).
   - [서비스] advisory lock으로 노드 간 적용을 직렬화한다(go `:102-105`).
 - **GO-DB-15 [공통]** (강제: 마이그레이션 동결 테스트) 테스트 시점에 마이그레이션 파일을 동결한다. 선례: vault `frozen.sha256` + `frozen_test.go`.
   - 리뷰 라운드마다 `_r1` 같은 파일을 늘리지 않는다. scan은 0013~0029가 이렇게 누적됐다.
