@@ -35,3 +35,4 @@ reviewer-persona-panel-standard §5 형식. 누락 항목은 "근거 저장소 /
 ## 적용 이력 (Application Log)
 - 2026-11-27 / target_id `go-ai-first-docs-20261127` / 1차(최초, 풀패널) / `docs/reviewer/review-go-ai-first-docs-20261127.md` — 보안 헤더·세션 수명·MFA·백업복구 누락, vpn 재인가 선례의 fail-open 분기에 집중.
 - 2026-11-27 / target_id `go-ai-first-docs-20261127` / 2차(풀패널, 재사용) / `docs/reviewer/review-go-ai-first-docs-r2-20261127.md` — GO-SEC-04~08 근거 3곳 이상 주장을 8개 저장소 grep으로 대조, TOTP 미보유 저장소(vpn·scan) 확인.
+- 2026-11-27 / target_id `go-ai-first-docs-20261127`(위임 표기 `go-ai-first-docs`) / 3차(풀패널, 재사용) / `docs/reviewer/review-go-ai-first-docs-r3-20261127.md` — 세션 회전·웹훅·이미지 하드닝 인용 대조, 정리 과정의 보안 규칙 이유 손실 점검.

@@ -59,7 +59,7 @@ func (r *Router) Handle(method, path string, p Policy, h http.HandlerFunc) {
 | 4 DB 제약 | 스키마 | CHECK·UNIQUE·FK·트리거 | wall `0001_core_schema.sql:107-128` |
 - **GO-API-11 [공통]** (규율) 디코드는 리소스를 조회하기 **전에** 한다(scan `mutate[In]` `routes.go:27-46`).
   - 본문 상한은 라우트군별 상수로 둔다(scan 1MiB, vault 16KB, access 4KiB). 상한 적용에는 `MaxBytesReader`를 쓴다(wall).
-  - 툴체인은 go1.27.4 이상으로 고정한다. access는 GO-2026-6859를 피하려고 LimitReader를 쓰고 사유를 주석에 남겼는데(`server.go:375-377`), 이 취약점은 go1.27.4에서 수정됐다.
+  - 취약점을 피하려고 우회 코드를 쓸 때는 사유와 수정 버전을 주석에 남긴다. 툴체인은 go1.27.4 이상으로 고정한다. access는 GO-2026-6859를 피하려고 LimitReader를 쓰고 사유를 주석에 남겼는데(`server.go:375-377`), 이 취약점은 go1.27.4에서 수정됐다.
 
 ## 5. 낙관적 잠금·장기 작업
 - **GO-API-12 [공통]** (규율) 변경 API는 ETag를 내보내고 If-Match를 요구한다(wall `firewall.go:151-164`).

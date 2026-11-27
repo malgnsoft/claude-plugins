@@ -102,3 +102,4 @@
   - 규칙 줄의 강제 표시 누락 0건: `grep -nE '^- \*\*(GO-[A-Z]+-[0-9]+)' *.md | grep -vE '\((강제|규율|제안)'`
   - 정의되지 않은 ID 참조 0건.
   - 이 문서의 ID 집합과 스킬·knowledge의 ID 집합이 일치한다.
+  - `(외부 자료, 미검증)`·`(외부)` 표지가 붙은 규칙 집합이 `docs/analysis/go-survey/external-reference-review.md` §1 반영처와 일치한다.

@@ -46,7 +46,7 @@
 - **GO-WF-10 [공통]** (규율) 새 사실이 생기면 먼저 **검사나 테스트로 표현할 수 있는지** 본다(AIF-01). 실측된 문서 규모: kc architecture 1.16MB, scan 1.19MB, access docs 9.1MB, wall `decisions.md` 5,566줄.
   - 결정은 ID를 붙여 짧게 쓴다. 코드 주석은 그 ID만 참조한다.
   - 프레임워크에 부족한 점은 포크하지 않고 요청 문서에 남긴다(kc `malgn-go-requests.md`).
-  - 검사·한도·assertion을 약화해 통과시키지 않는다(GO-TST-18).
+  - (외부 자료, 미검증) 검사·한도·assertion을 약화해 통과시키지 않는다(GO-TST-18).
 
 ## 6. 드리프트 대조
 | 대상 | 장치 | 근거 |

@@ -10,8 +10,8 @@
   api/openapi.yaml           계약 정본 (GO-API-03)
   ```
   - kc는 서브커맨드 구성(`main.go:3-7`)만 선례로 삼는다. kc는 `server/` 루트의 package main에 파일 74개를 두어 GO-ST-04를 어긴다.
-- **GO-ST-02 [장비]** (강제: access `importcheck` 바이너리별 금지 규칙 `rules.go:35-50`) 바이너리는 신뢰 경계(OS 사용자·권한)마다 나눌 수 있다.
-  - 실제 분할 수: vpn 3개, vault 10개, access 11개.
+- **GO-ST-02 [장비]** (강제: 바이너리별 import·링크 금지 검사) 바이너리는 신뢰 경계(OS 사용자·권한)마다 나눌 수 있다.
+  - 선례: access `importcheck`(`rules.go:35-50`), vault `go list -deps`(`main_test.go:79-126`). 분할 수는 vpn 3개, vault 10개, access 11개.
   - DB를 여는 패키지는 하나만 둔다(access `store/doc.go:3-4`).
 - **GO-ST-10 [공통]** (제안) (외부 자료, 미검증) 업무 명칭을 하나로 통일한다. 경로·파일·테이블·프런트 feature·컴포넌트가 같은 용어를 쓴다.
   - 예: `courses/list.go`·`GET /api/courses`·`courses` 테이블.
@@ -37,7 +37,7 @@
 ## 3. 금지·경계
 - **GO-ST-04 [공통]** (제안: 아키텍처 테스트) `package main`은 `cmd/` 아래에만 둔다.
   - 현재 어기는 곳은 cloud·kc이고, 이행 계획은 09 §2에 있다.
-- **GO-ST-05 [공통]** (강제: [서비스] `malgn check` R-DB-DRIVER, [장비] access `importcheck`) **DB 연결·풀 생성 API**는 저장 계층만 쓴다.
+- **GO-ST-05 [공통]** (강제: [서비스] `malgn check` R-DB-DRIVER, [장비] 드라이버 import 소유 테스트) **DB 연결·풀 생성 API**는 저장 계층만 쓴다.
   - pgx **타입**(`pgx.Tx`, `pgx.ErrNoRows`, `pgtype.*`)은 어느 계층에서나 쓸 수 있다. `malgn.Tx`가 fn에 `pgx.Tx`를 넘기기 때문이다. kc에서도 db 밖 비테스트 파일 다수가 pgx를 import한다.
   - R-DB-DRIVER(`gocheck.go:106-110,153-154`):
     - 금지: `database/sql`·`lib/pq`·`pgxpool` import, `pgx.Connect`·`ConnectConfig` 호출. 테스트 파일은 제외한다.

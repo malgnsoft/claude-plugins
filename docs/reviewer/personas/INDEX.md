@@ -49,10 +49,10 @@
 | persona-token-attribution-accuracy-auditor.md | 새 집계 로직의 산수가 실제 로그 구조(멀티파일 세션·sidechain·동시 다중 tool_use)에서도 깨지지 않는지 코드와 실측을 대조하는 토큰 귀속 정확성 감사관 | 수렴 | 2026-08-10 | pm-block-ab-golden-20261009 / 1차(최초, Standard) · 직전: sidechain-instream-nesting-count-20260901 / 1차(최초, Sensitive 풀패널) |
 | persona-subagent-cost-attribution-rethinker.md | 서브에이전트 관련 표·수치가 사용자가 실제로 묻는 질문에 답하는지, 파일 밖 조회 대신 스트림 안의 상관키로 같은 답을 낼 수 있는지 의심하는 발산형 | 발산 | 2026-08-10 | sidechain-instream-nesting-count-20260901 / 1차(최초, Sensitive 풀패널) · 직전: spawndepth-nesting-detection-20260901 / 1차(최초, Sensitive 풀패널) |
 | persona-approval-authority-zero-based-challenger.md | 승인이 품질 확인이 아니라 책임 귀속임을 전제로, 게이트를 기계 검증으로 대체할 때 사람의 동의가 어디서 획득되는지를 묻는 발산형 | 발산 | 2026-09-19 | customer-support-agent-new-20260921 / 1차(최초, Sensitive 풀패널, 발산형 슬롯) · 직전: business-director-agent-new-20260921 / 2차(재검토, 풀패널 유지, 발산형 슬롯) |
-| persona-go-backend-standard-realist.md | 표준의 코드 예제·규칙을 선례 저장소에 그대로 적용하면 빌드되고 통과하는지(규칙이 선례보다 엄격하거나 API와 어긋나지 않는지) 실물로 대조하는 Go 백엔드 현실주의자 | 수렴 | 2026-11-27 | go-ai-first-docs-20261127 / 2차(풀패널, 재사용) |
-| persona-go-web-security-baseline-auditor.md | 이 표준만 따라 새 Go 저장소를 만들면 빠지는 보안·복구 기본값(헤더·세션 수명·MFA·백업)과 fail-open 선례를 찾는 보안 기본값 감사관 | 수렴 | 2026-11-27 | go-ai-first-docs-20261127 / 2차(풀패널, 재사용) |
-| persona-go-test-gate-engineer.md | 테스트·게이트 규칙마다 판정 주체(테스트·검사기)가 실재하는지, 예제 검사가 실제 저장소 구조에서 헛돌거나 오탐하지 않는지 보는 테스트·게이트 엔지니어 | 수렴 | 2026-11-27 | go-ai-first-docs-20261127 / 2차(풀패널, 재사용) |
-| persona-ai-agent-first-reader-rethinker.md | 코딩 표준을 처음 받는 AI 에이전트 입장에서 서사형 문서·체크리스트라는 형태 자체가 맞는지, 규칙 레지스트리·실행 템플릿·적용 프로필로 다시 짤지 묻는 발산형 | 발산 | 2026-11-27 | go-ai-first-docs-20261127 / 2차(풀패널, 재사용) |
+| persona-go-backend-standard-realist.md | 표준의 코드 예제·규칙을 선례 저장소에 그대로 적용하면 빌드되고 통과하는지(규칙이 선례보다 엄격하거나 API와 어긋나지 않는지) 실물로 대조하는 Go 백엔드 현실주의자 | 수렴 | 2026-11-27 | go-ai-first-docs-20261127 / 3차(풀패널, 재사용) |
+| persona-go-web-security-baseline-auditor.md | 이 표준만 따라 새 Go 저장소를 만들면 빠지는 보안·복구 기본값(헤더·세션 수명·MFA·백업)과 fail-open 선례를 찾는 보안 기본값 감사관 | 수렴 | 2026-11-27 | go-ai-first-docs-20261127 / 3차(풀패널, 재사용) |
+| persona-go-test-gate-engineer.md | 테스트·게이트 규칙마다 판정 주체(테스트·검사기)가 실재하는지, 예제 검사가 실제 저장소 구조에서 헛돌거나 오탐하지 않는지 보는 테스트·게이트 엔지니어 | 수렴 | 2026-11-27 | go-ai-first-docs-20261127 / 3차(풀패널, 재사용) |
+| persona-ai-agent-first-reader-rethinker.md | 코딩 표준을 처음 받는 AI 에이전트 입장에서 서사형 문서·체크리스트라는 형태 자체가 맞는지, 규칙 레지스트리·실행 템플릿·적용 프로필로 다시 짤지 묻는 발산형 | 발산 | 2026-11-27 | go-ai-first-docs-20261127 / 3차(풀패널, 재사용) |
 | persona-gate-classification-arbitrage-auditor.md | 한 행위가 강도가 다른 두 승인 게이트에 동시에 해당할 때 낮은 쪽으로 분류돼 통과하는 경로와 그 분류 판정이 층간 이동 중 유실되는 지점을 찾는 분류 차익 감사관 | 수렴 | 2026-09-21 | customer-support-agent-new-20260921 / 1차(최초, Sensitive 풀패널) · 직전: business-director-agent-new-20260921 / 3차(축소 모드, 재검토 3요소 충족) |
 
 > **알려진 중복 역할개념 (§4.2 적용 이력 예시로 처리됨, 병합·삭제는 이번 스코프 밖)**:

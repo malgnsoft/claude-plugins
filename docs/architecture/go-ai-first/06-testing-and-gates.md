@@ -5,7 +5,7 @@
 - **GO-TST-02 [공통]** (규율) 외부 시스템 경계(결제·IdP·WG·메일)는 fake로 대신해도 된다.
   - 단, 계약 테스트나 녹화한 응답으로 fake를 검증한다.
   - 선례: vpn 가짜 IdP(JWKS 서빙)·mock WG, kc 어댑터 fake와 `buildOpts` 교체.
-- **GO-TST-03 [공통]** (강제: 게이트의 skip 0 검사, kc `check-contract.sh`·scan `noskip_test.go`(세부 미확인)) 게이트에서는 DB가 없으면 테스트가 **실패**해야 한다. skip이 허용되면 "통과"가 사실상 "미실행"이 된다.
+- **GO-TST-03 [공통]** (강제: 게이트의 skip 0 검사) 게이트에서는 DB가 없으면 테스트가 **실패**해야 한다. skip이 허용되면 "통과"가 사실상 "미실행"이 된다. 선례: kc `check-contract.sh`, scan `noskip_test.go`(세부 미확인).
   - 반례: go·cloud는 DSN이 없으면 skip한다(`testpg.go:37-40`).
 - **GO-TST-04 [공통]** (규율) 테스트마다 일회용 DB를 쓴다.
   - [서비스] PG DB와 role을 랜덤 이름으로 만들고 끝나면 정리한다. DBA SQL은 문서의 것을 그대로 실행한다(go `testpg.go:1-4`). 남은 고아 DB는 쓸어 낸다(scan `dbtest.go:40-55`).

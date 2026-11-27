@@ -1,10 +1,10 @@
 # 03. DB·트랜잭션·테넌트·마이그레이션
 
 ## 1. 쿼리 도구
-- **GO-DB-01 [서비스]** (확정) (강제: 생성물 diff 게이트, kc `check-contract.sh`) 서비스형 쿼리는 **sqlc + pgx(네이티브)**로 작성한다. ORM·sqlx·런타임 SQL 로더는 쓰지 않는다.
+- **GO-DB-01 [서비스]** (확정) (강제: sqlc 생성물 재생성 diff 게이트) 서비스형 쿼리는 **sqlc + pgx(네이티브)**로 작성한다. ORM·sqlx·런타임 SQL 로더는 쓰지 않는다. 선례: kc `check-contract.sh`.
   - 이유: sqlc 생성물은 diff로 기계 검증할 수 있고, 컬럼·타입 오류가 컴파일 단계에서 잡힌다.
   - 쿼리는 모델별 `db/queries/<모델>.sql`에 `-- name: X :one` 형식으로 여러 개 둔다(go·kc·cloud).
-- **GO-DB-02 [서비스]** (규율, 미결 3) scan처럼 pgx를 직접 쓰는 코드(`assets.go:80-81` 컬럼 상수 결합)는 GO-DB-01로 이행할 대상이다. 이 방식에는 컴파일 시점 검증이 없다.
+- **GO-DB-02 [서비스]** (규율, 미결 3) scan처럼 pgx를 직접 쓰는 코드(`assets.go:80-81`)는 컴파일 시점 검증이 없어 GO-DB-01로 이행한다.
 - **GO-DB-03 [장비]** (규율) `database/sql` + 수기 SQL + `?` 바인딩을 쓴다(vpn·wall·vault·access).
   - 호출자가 넘긴 문자열은 SQL에 넣지 않는다. 동적 IN 절도 고정 목록으로만 만든다(vault `jobs.go:594`).
 - **GO-DB-04 [공통]** (규율) 목록 조회는 키셋 커서와 `limit+1`로 하고, 상한은 200이다(scan `service.go:263-276`, vpn `devices.go:131-138`, access `api.go:179-195`).
@@ -16,7 +16,7 @@
 - **GO-DB-06 [서비스]** (규율) `malgn.Tx`의 시그니처는 `func Tx(ctx, fn func(tx pgx.Tx) error) error`다. **fn 안에서는 인자 `tx`만 쓴다.**
   - fn 안에서 `db.New(malgn.DB(ctx))`를 쓰면 컴파일은 되지만, 쿼리가 트랜잭션 밖 단발 핸들로 실행돼 원자성이 깨진다.
   - 이 실수를 잡을 검사기 후보는 09 §3에 있다.
-- **GO-DB-07 [공통]** (강제(부분): [서비스] `malgn check` R-TX-EXTERNAL) Tx 안에서는 외부 호출(HTTP·LLM·메일·exec·파일)을 하지 않는다.
+- **GO-DB-07 [공통]** (강제(부분): [서비스] `malgn check` R-TX-EXTERNAL) Tx 안에서는 외부 호출(HTTP·LLM·메일·exec·파일)을 하지 않는다. 이유: Tx가 연결과 잠금을 쥔 채 외부 응답을 기다리면 풀이 고갈되고 다른 요청이 `ErrPoolBusy`(503)로 실패한다(`gocheck.go:177` 메시지).
   - R-TX-EXTERNAL이 실제로 잡는 범위(`gocheck.go:176-177,284-301`): `malgn.Tx`에 **직접 넘긴 함수 리터럴** 안의 다음 호출뿐이다.
     - `net/http`의 Get·Post·PostForm·Head·NewRequest(WithContext)
     - `http.Client`의 Do 등 메서드
@@ -55,7 +55,7 @@ return malgn.Tx(ctx, func(tx pgx.Tx) error {
   - 역할은 owner/app/worker로 나눈다.
   - 앱이 쓰면 안 되는 테이블은 GRANT와 트리거로 이중으로 막는다(scan RV-492 → `findings_guard`).
   - 세션 타임아웃: idle-in-tx 10s, tx 120s, lock 10s(scan `timeouts.go:17-21`).
-- **GO-DB-11 [장비]** (강제: 기동 거부 — wall `store.go:145`, vault `database.go:143-166`) SQLite 연결 규칙.
+- **GO-DB-11 [장비]** (강제: pragma·WAL·파일 권한 불일치 시 기동 거부) SQLite 연결 규칙. 선례: wall `store.go:145`, vault `database.go:143-166`.
   - 쓰기는 1연결 `_txlock=immediate`, 읽기는 `query_only` 4연결로 연다. `busy_timeout 5000`과 `foreign_keys`를 켠다(vpn `sqlite.go:22-27`, wall `store.go:58-63`).
   - pragma는 설정 후 되읽어 대조하고, 다르면 거부한다. WAL이 아니어도 거부한다.
   - 파일이 0600, 디렉터리가 0700이 아니면 거부한다(wall `store.go:156-199`).
@@ -63,8 +63,8 @@ return malgn.Tx(ctx, func(tx pgx.Tx) error {
   - PG·tenant 패키지를 import하면 FAIL한다(access `importcheck/main.go:6`).
 
 ## 4. 마이그레이션
-- **GO-DB-12 [공통]** (강제: [장비] 러너 연번 검사 vpn `migrate.go:68-72`·wall·vault, [서비스] 공백, 미결 1) 번호는 1..N 연번이어야 한다.
-- **GO-DB-13 [장비]** (강제: 기동 거부 vpn `ErrPendingMigrations`, access `migrate.Verify`) serve는 스키마를 **검증만** 한다. 아래 셋 중 하나면 기동을 거부한다.
+- **GO-DB-12 [공통]** (강제(부분): [장비] 러너 연번 검사 / [서비스] 공백, 미결 1) 번호는 1..N 연번이어야 한다. 선례: vpn `migrate.go:68-72`, wall, vault.
+- **GO-DB-13 [장비]** (강제: serve 기동 시 스키마 검증 거부) serve는 스키마를 **검증만** 한다. 선례: vpn `ErrPendingMigrations`, access `migrate.Verify`. 아래 셋 중 하나면 기동을 거부한다.
   - 미적용 마이그레이션이 있다.
   - 드리프트가 있다.
   - DB가 바이너리보다 새 버전이다.
@@ -80,11 +80,7 @@ return malgn.Tx(ctx, func(tx pgx.Tx) error {
   - 판정은 적용 **전**에 한다(wall `migrate.go:142-161`).
   - 파일마다 단일 Tx로 적용한다. 적용 후 `foreign_key_check`를 돈다(vpn).
   - [서비스] advisory lock으로 노드 간 적용을 직렬화한다(go `:102-105`).
-- **GO-DB-15 [공통]** (강제: vault `frozen_test.go`) 테스트 시점에 마이그레이션 파일을 동결한다(`frozen.sha256`).
+- **GO-DB-15 [공통]** (강제: 마이그레이션 동결 테스트) 테스트 시점에 마이그레이션 파일을 동결한다. 선례: vault `frozen.sha256` + `frozen_test.go`.
   - 리뷰 라운드마다 `_r1` 같은 파일을 늘리지 않는다. scan은 0013~0029가 이렇게 누적됐다.
   - 신규 적용, 2회 적용 무해, 시드 2회 무해를 테스트한다(kc `schema_test.go:49,132,169`).
-- **GO-DB-16 [서비스]** (제안) 운영 DDL 규칙.
-  - `lock_timeout`을 건다.
-  - backfill은 나눠서 실행한다.
-  - 인덱스는 `CONCURRENTLY`로 만든다. 파일당 Tx 러너 밖에서 실행해야 한다.
-  - 롤링 배포에는 expand/contract 방식을 쓴다.
+- **GO-DB-16 [서비스]** (제안) 운영 DDL은 `lock_timeout`을 걸고, backfill은 나눠 실행하고, 인덱스는 파일당 Tx 러너 밖에서 `CONCURRENTLY`로 만든다. 롤링 배포는 expand/contract로 한다.
