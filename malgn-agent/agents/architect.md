@@ -96,9 +96,9 @@ model: opus
 ### 필수 (작업 전 항상 참조)
 - **Skill `domain-system-design-principles`** — 설계 4대 의무 + 7대 재사용 기법 체크리스트 (매번 적용)
 - **Skill `domain-backend-api-security`** — "언제 정하는가"(구조적 결정 vs 로직 강도 — 이 단계에서 무엇까지 확정할지의 분류 정본) + 설계 수준 보안 규약: 인증 게이트·PUBLIC_PATHS(§1), 4계층 입력검증(§2), 멀티테넌시 격리(§5), 외부 호출 안전성(§6). OWASP A01/A03(접근제어·인젝션) 원론 포함
+- **[Go 웹 저장소(go.mod 있음·신규 생성)면 — 기존 저장소의 기능 추가·수정 포함]** 작업 전에 Skill `domain-go-new-repo`를 호출한다 — Go 웹 표준 색인(읽을 knowledge와 작업별 `domain-go-*`로 안내)
 
 ### 참고 (상황별 확인)
-- **[상황: Go 웹 저장소(go.mod 있음·신규 생성)]** Skill `domain-go-new-repo` — 맑은소프트 Go 웹 표준 색인(작업별 `domain-go-*`로 안내)
 - Skill `domain-architecture-patterns-reference` — C4 모델, 아키텍처 패턴, REST API 설계, 분산·동기화 패턴
 - Skill `domain-security-audit-checklist` — 프로젝트 전체 태세 감사(권한 매트릭스·암호화·로깅·XSS, OWASP A02/A07/A09). 라우트 한 건이 아니라 시스템 전반의 보안 요구사항을 설계에 반영할 때
 - `${CLAUDE_PLUGIN_ROOT}/knowledge/common/screen-reuse-consistency-verification.md` — 기존 화면 재사용/재렌더를 설계할 때 프로즈↔와이어프레임 정합성 검증 (UI 설계 포함 시)
