@@ -1,32 +1,34 @@
 ---
 name: domain-go-new-repo
-description: 맑은소프트 AI-first Go 웹개발 표준의 색인 — 서비스형(PostgreSQL·malgn-go)/장비형(SQLite) 판정, 부트스트랩 체크리스트, 이행 순서, 작업별 knowledge/go-web 지도. architect·backend-dev·devops가 go.mod가 있는 웹 저장소를 새로 만들거나 표준으로 이행할 때 사용한다. 개별 작업이면 domain-go-route-api·domain-go-schema-change·domain-go-gates·domain-go-ops를 연다.
+description: 맑은소프트 AI-first Go 웹개발 표준의 색인 — 서비스형(PostgreSQL·malgn-go)/장비형(SQLite) 판정, 부트스트랩·이행 체크리스트, knowledge/go-web 지도. architect·backend-dev·devops가 Go 웹 저장소를 새로 만들거나(go.mod 없음) 기존(go.mod 있음)을 이행할 때 사용한다. 개별 작업은 domain-go-route-api·domain-go-schema-change·domain-go-gates·domain-go-ops.
 ---
 
 # Go 웹 저장소 부트스트랩 (색인)
 
 **원칙(AIF)**: 규칙은 AI에게 부탁하지 않고 검사기에 둔다 — 어기면 빌드·테스트·기동이 실패하고 메시지가 `— 대신: …`으로 고칠 방향을 준다(AIF-01). 누락은 구조로 막고(AIF-03), 실행 안 한 검사는 통과가 아니다(AIF-05).
 
-**이 스킬은 색인이다.** 규칙 본문(이유·선례·예외)은 knowledge에만 있다 — 걸리는 항목은 해당 knowledge를 Read해서 적용한다.
+**이 스킬은 색인이다.** 규칙 본문(이유·선례·예외)은 knowledge에만 있다 — 걸린 항목은 해당 knowledge를 Read해 적용한다.
 
 ## go-web knowledge 지도 (작업 유형 → Read)
+아래 파일은 모두 `${CLAUDE_PLUGIN_ROOT}/knowledge/go-web/` 디렉터리에 있다.
+
 | 작업 유형 | Read |
 |---|---|
-| 표기·AIF·기본 결정·미결·malgn-go 공백 | `${CLAUDE_PLUGIN_ROOT}/knowledge/go-web/principles.md` |
-| 구조·계층·import 경계·크기 | `${CLAUDE_PLUGIN_ROOT}/knowledge/go-web/structure.md` |
-| 쿼리·Tx·테넌트 격리·마이그레이션 | `${CLAUDE_PLUGIN_ROOT}/knowledge/go-web/db-migrations.md` |
-| 라우트 등록·OpenAPI 계약·에러 봉투·입력 검증 | `${CLAUDE_PLUGIN_ROOT}/knowledge/go-web/api-contract.md` |
-| 인증·세션·권한·IDOR·시크릿·감사 | `${CLAUDE_PLUGIN_ROOT}/knowledge/go-web/security.md` |
-| 테스트·매트릭스·자기시험·게이트·실기 증빙 | `${CLAUDE_PLUGIN_ROOT}/knowledge/go-web/testing-gates.md` |
-| 타임아웃·종료·멱등·헬스·설정·로그·배포·백업 | `${CLAUDE_PLUGIN_ROOT}/knowledge/go-web/ops.md` |
-| 슬라이스·완료 조건·리뷰·워크트리·문서 예산 | `${CLAUDE_PLUGIN_ROOT}/knowledge/go-web/ai-workflow.md` |
+| 표기·AIF·기본 결정·미결·malgn-go 공백 | `principles.md` |
+| 구조·계층·import 경계·크기 | `structure.md` |
+| 쿼리·Tx·테넌트 격리·마이그레이션 | `db-migrations.md` |
+| 라우트 등록·OpenAPI 계약·에러 봉투·입력 검증 | `api-contract.md` |
+| 인증·세션·권한·IDOR·시크릿·감사 | `security.md` |
+| 테스트·매트릭스·자기시험·게이트·실기 증빙 | `testing-gates.md` |
+| 타임아웃·종료·멱등·헬스·설정·로그·배포·백업 | `ops.md` |
+| 슬라이스·완료 조건·리뷰·워크트리·문서 예산 | `ai-workflow.md` |
 
 ## 절차
 1. **`principles.md`를 먼저 Read한다** — 강제 표시와 `[공통]/[서비스]/[장비]` 태그의 뜻을 모르면 체크리스트를 잘못 적용한다.
-2. **형태를 판정한다.** PostgreSQL·malgn-go 서비스(멀티테넌트 포함)면 **서비스형**, 장비용 SQLite 단일 테넌트면 **장비형**이다. 두 형태의 규칙을 섞지 않는다.
-3. 새 저장소 `CLAUDE.md` 첫 줄에 Go 표준 스킬 포인터 한 줄을 둔다(그 저장소의 모든 세션이 표준 스킬을 찾게 한다). 예: `형태: 서비스형(mode=single) · Go 표준: Skill domain-go-new-repo(작업별 domain-go-*)` — 서비스형이면 malgn-go 모드를 값으로 적는다(GO-DB-09).
+2. **형태를 판정한다.** PostgreSQL·malgn-go 서비스(멀티테넌트 포함)면 **서비스형**, 장비용 SQLite 단일 테넌트면 **장비형**이다. 두 형태의 규칙을 섞지 않는다. 어느 형태에도 맞지 않으면(CLI·라이브러리·외부 오픈소스) 적용하지 않고 그렇게 보고한다.
+3. 새 저장소 `CLAUDE.md` 첫 줄에 Go 표준 스킬 포인터 한 줄을 둔다(모든 세션이 표준 스킬을 찾게 한다). 예: `형태: 서비스형(mode=single) · Go 표준: Skill domain-go-new-repo(작업별 domain-go-*)` — 서비스형이면 malgn-go 모드를 값으로 적는다(GO-DB-09).
 4. 체크리스트는 `[공통]` + 해당 형태만 돌고, 걸린 항목은 지도의 knowledge를 Read한다.
-5. `(제안)`·`(외부)`는 확정 규칙이 아니다 — `CLAUDE.md`에 채택을 선언한 것만 건다. `(규율 — 강제 후보: …)`는 규칙이 필수이고 검사기만 후보다. `(미결 N)`은 임시값임을 적고 적용한다.
+5. `(제안)`(체크리스트의 `(제안, 외부)` 포함)은 확정 규칙이 아니다 — `CLAUDE.md`에 채택을 선언한 것만 건다. `(외부)` 단독은 출처 표지라 규칙은 필수다(예: GO-WF-02). `(규율 — 강제 후보: …)`는 규칙이 필수이고 검사기만 후보다. `(미결 N)`은 임시값임을 적고 적용한다.
 6. 보고에는 실행한 검사와 **못 한 검사를 나눠** 적는다(GO-WF-02).
 
 ## 형태별 지도
@@ -71,7 +73,7 @@ description: 맑은소프트 AI-first Go 웹개발 표준의 색인 — 서비�
 - [ ] 속도 제한 방식을 선언한다 (제안)(GO-OPS-08).
 
 **[장비]**
-- [ ] 신뢰 경계(OS 사용자·권한)별 바이너리 분할과 바이너리별 import·링크 금지 검사를 둔다(GO-ST-02).
+- [ ] 바이너리는 신뢰 경계(OS 사용자·권한)마다 나눌 수 있다 — 나눴으면 바이너리별 import·링크 금지 검사를 둔다(GO-ST-02).
 - [ ] SQLite 연결 규칙을 적용한다(GO-DB-11).
 - [ ] serve는 검증만 하게 하고, 적용 주체를 정하고, 적용 전에 백업한다(GO-DB-13).
 - [ ] dev 인증 심볼 검사를 둔다(GO-SEC-09). x86 실기 증빙을 남긴다(GO-TST-15).

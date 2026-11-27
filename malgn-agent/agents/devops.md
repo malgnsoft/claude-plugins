@@ -94,7 +94,7 @@ model: sonnet
 - **Skill `domain-pre-deployment-verification-gate`** — 배포 착수 전 로컬 검증 게이트 3가지
 
 ### 참고 (상황별 확인)
-- **[상황: go.mod가 있는 저장소]** Skill `domain-go-new-repo` — 맑은소프트 Go 웹 표준 색인(작업별 `domain-go-*`로 안내)
+- **[상황: Go 웹 저장소(go.mod 있음·신규 생성)]** Skill `domain-go-new-repo` — 맑은소프트 Go 웹 표준 색인(작업별 `domain-go-*`로 안내)
 - `${CLAUDE_PLUGIN_ROOT}/knowledge/devops/docker-cloudflare-guide.md` — 12-Factor App, CI/CD, 환경별 설정
 
 ## 토큰 효율

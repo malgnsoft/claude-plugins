@@ -39,7 +39,7 @@ description: 맑은소프트 Go 웹 저장소의 쿼리·트랜잭션·테넌트
 ## 체크리스트 — [공통]
 - [ ] GO-DB-04 목록은 키셋 커서 + `limit+1`, 상한 200.
 - [ ] GO-DB-05 모든 쓰기는 관문 함수 하나(우회 검사기는 없다 — 리뷰로 본다).
-- [ ] GO-DB-07 Tx 안 외부 호출(HTTP·LLM·메일·exec·파일) 금지 — Tx 밖에서 호출하고 짧은 Tx로 반영, 외부 반영은 같은 Tx의 outbox. R-TX-EXTERNAL은 Tx 리터럴 안 `net/http`·`os` 파일 호출만 잡고 LLM·`net/smtp`·`os/exec`·인터페이스 경유·이름 있는 fn은 규율이다.
+- [ ] GO-DB-07 Tx 안 외부 호출(HTTP·LLM·메일·exec·파일) 금지 — Tx 밖에서 호출하고 짧은 Tx로 반영, 외부 반영은 같은 Tx의 outbox. 외부 호출 시간이 요청 데드라인을 넘으면 GO-OPS-02(Skill `domain-go-ops`)로 워커·202 job 분리를 본다. R-TX-EXTERNAL은 Tx 리터럴 안 `net/http`·`os` 파일 호출만 잡고 LLM·`net/smtp`·`os/exec`·인터페이스 경유·이름 있는 fn은 규율이다.
 - [ ] GO-DB-08 관문 순서: 재인가 → fn → 같은 tx 감사 → 커밋 → 분리 ctx 후처리. 롤백은 `WithoutCancel` 5s, 잠금 순서 문서화, 큐는 `SKIP LOCKED` + lease(SQLite는 조건부 `UPDATE … RETURNING`).
 - [ ] GO-DB-12 번호 1..N 연번 (미결 1) — [장비]는 러너가 강제, [서비스]는 공백.
 - [ ] GO-DB-14 전진 전용(down 미실행), `schema_migrations`에 sha256·변경 시 거부, 판정은 적용 **전**, 파일마다 단일 Tx, 적용 후 `foreign_key_check`.
