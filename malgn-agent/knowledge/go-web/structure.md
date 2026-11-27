@@ -36,7 +36,7 @@
 
 ## 3. 금지·경계
 - **GO-ST-04 [공통]** (제안: 아키텍처 테스트) `package main`은 `cmd/` 아래에만 둔다.
-  - 기존 저장소는 래칫(GO-TST-17)으로 이행한다.
+  - 기존 저장소는 래칫(GO-TST-17, 제안)으로 이행한다.
 - **GO-ST-05 [공통]** (강제: [서비스] `malgn check` R-DB-DRIVER, [장비] 드라이버 import 소유 테스트) **DB 연결·풀 생성 API**는 저장 계층만 쓴다.
   - pgx **타입**(`pgx.Tx`, `pgx.ErrNoRows`, `pgtype.*`)은 어느 계층에서나 쓸 수 있다. `malgn.Tx`가 fn에 `pgx.Tx`를 넘기기 때문이다.
   - R-DB-DRIVER:

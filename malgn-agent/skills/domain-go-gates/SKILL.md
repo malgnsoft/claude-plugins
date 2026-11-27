@@ -1,6 +1,6 @@
 ---
 name: domain-go-gates
-description: 맑은소프트 Go 웹 저장소의 테스트·단일 게이트·결과 메타·실기 증빙과 AI 작업 단위·완료 조건·리뷰 라운드를 다룰 때 여는 규칙 ID(GO-TST-*·GO-WF-01~05) 체크리스트 — 실DB 테스트 skip 0, 일회용 DB, 역할×경로 매트릭스·IDOR 매트릭스, 검사기 자기시험, `make gate` 단계 순서, `gate-result.json` 메타와 병합 직전 판정, x86 실기 증빙, 구조 커버리지, 슬라이스·Definition of Done·security 리뷰 필수. qa-engineer가 Go 테스트를 설계·실행할 때, devops가 게이트·CI를 구성할 때, reviewer가 판정 근거를 확인할 때, backend-dev가 슬라이스 완료를 보고할 때 사용한다.
+description: 맑은소프트 Go 웹 저장소의 테스트·게이트·완료 판정 규칙(GO-TST-*·GO-WF-01~05) 체크리스트 — 실DB 테스트 skip 0, 역할×경로·IDOR 매트릭스, 검사기 자기시험, make gate·결과 메타, 실기 증빙, 완료 조건·리뷰 라운드. qa-engineer가 Go 테스트를 설계·실행할 때, devops가 게이트·CI를 구성할 때, backend-dev가 슬라이스 완료를 보고할 때 사용한다.
 ---
 
 # Go 테스트·게이트·완료 판정

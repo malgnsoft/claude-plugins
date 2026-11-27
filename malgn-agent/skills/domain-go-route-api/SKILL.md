@@ -1,6 +1,6 @@
 ---
 name: domain-go-route-api
-description: 맑은소프트 Go 웹 저장소에 라우트·핸들러·OpenAPI 스펙·인증/권한을 추가하거나 고칠 때 여는 규칙 ID(GO-API-*·GO-SEC-*) 체크리스트 — 등록 시 정책 누락 panic, 스펙↔라우트 양방향 대조, 단일 에러 봉투, 입력 검증 4단계, ETag/If-Match, 공개 경로 정확 집합, 세션·CSRF·보안 헤더·CORS 미발행·MFA, 역할×경로 매트릭스·IDOR, 시크릿·프록시 헤더·감사 로그. backend-dev가 Go 엔드포인트를 구현할 때, architect가 API 계약을 설계할 때, security·qa-engineer가 Go 라우트를 점검할 때 사용한다. 스택 무관 원론은 domain-backend-api-security를 함께 본다.
+description: 맑은소프트 Go 웹 저장소의 라우트·API 계약·보안 규칙(GO-API-*·GO-SEC-*) 체크리스트 — 정책 필수 라우트 등록, OpenAPI 대조, 에러 봉투, 입력 검증, 인증·세션·인가 정책·시크릿·감사. backend-dev가 Go 엔드포인트·핸들러·인증을 추가하거나 고칠 때, architect가 API 계약을 설계할 때, security가 Go 라우트를 점검할 때 사용한다. 스택 무관 원론은 domain-backend-api-security.
 ---
 
 # Go 라우트·API·보안 작업
@@ -23,6 +23,7 @@ description: 맑은소프트 Go 웹 저장소에 라우트·핸들러·OpenAPI �
 3. handler는 디코드·형식 검증까지, 규칙·소유권은 service, 불변량은 DB 제약(GO-API-10).
 4. 아래 체크리스트를 돌리고, 매트릭스·대조 테스트를 갱신한다.
 5. 완료 전 security 리뷰를 생략하지 않는다(GO-WF-03) — AI가 구현한 라우트는 리뷰마다 보안 Major가 실제로 나온다.
+6. 체크 항목의 검사기·게이트가 저장소에 없으면 통과로 적지 않고 미실행으로 따로 보고한다(GO-WF-02).
 
 ## 체크리스트 — 라우트·계약 (`api-contract.md`)
 - [ ] GO-API-01 선언형 표 한 곳에 등록, 공개는 `Public(...)`만, 정책이 비면 등록 시 panic. [서비스] malgn-go에 정책 필수 헬퍼가 없으니 앱 헬퍼 + "무가드 라우트 금지" 테스트.
@@ -49,7 +50,7 @@ description: 맑은소프트 Go 웹 저장소에 라우트·핸들러·OpenAPI �
 - [ ] GO-SEC-08 관리자 MFA 필수, 위험 변경은 step-up.
 - [ ] GO-SEC-10 등록 panic(누락) + 역할×경로 매트릭스(판정 오류), 권한명 `<자원>.<동작>`, 거부도 감사.
 - [ ] GO-SEC-11 쓰기 관문 안 재인가, 행 없음·조회 오류는 거부.
-- [ ] GO-SEC-12 org/tenant id는 principal에서만, 소유권은 WHERE, 비소유 행은 404. [서비스] IDOR 매트릭스(GO-TST-09).
+- [ ] GO-SEC-12 org/tenant id는 principal에서만, 소유권은 WHERE, 비소유 행은 404. [서비스] IDOR 매트릭스(GO-TST-09). [장비] RBAC + `HandleSelf`.
 - [ ] GO-SEC-14 웹훅 서명 상수시간 검증 후 상태 재조회, 외부 프로세스는 셸 없이 인자 배열·env 비상속.
 - [ ] GO-SEC-15 설정엔 DSN env 이름만, DB 비밀은 AES-256-GCM(AAD `tenant|table|row`). [서비스] R-SECRET은 DSN 규칙만 잡는다.
 - [ ] GO-SEC-16 로그·URL 비밀 누출 테스트, 게이트에 비밀 스캔.

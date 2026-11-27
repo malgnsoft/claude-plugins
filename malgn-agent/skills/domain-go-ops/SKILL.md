@@ -1,6 +1,6 @@
 ---
 name: domain-go-ops
-description: 맑은소프트 Go 웹 저장소의 운영 안정성을 다룰 때 여는 규칙 ID(GO-OPS-*) 체크리스트 — http.Server 타임아웃 4종·헤더 상한과 `외부 호출 < 요청 데드라인 < WriteTimeout` 관계, limits.go 정본, 종료 순서(NotifyContext→readyz 실패→drain→Shutdown), panic recover, idempotency_key·단일 상태 전이 함수·outbox·lease 큐, 속도 제한 방식, livez/readyz 분리, 기동 시 설정 검증 거부, slog JSON 로그·request_id, 배포 단계·자동 롤백·rc·백업/복구. devops가 Go 서비스·장비 배포와 운영 설정을 구성할 때, backend-dev가 서버·워커·재시도 코드를 쓸 때, architect가 운영 요구를 설계할 때 사용한다.
+description: 맑은소프트 Go 웹 저장소(서비스형·장비형)의 운영 안정성 규칙(GO-OPS-*) 체크리스트 — 서버 타임아웃, 종료 순서, 멱등·재시도, 큐 lease, 헬스, 기동 설정 검증, slog 로그, 배포·롤백·릴리스·백업. devops가 Go 서비스·장비 배포와 운영·관측 설정을 구성할 때, backend-dev가 서버·워커·재시도 코드를 쓸 때, architect가 운영 요구를 설계할 때 사용한다.
 ---
 
 # Go 운영·안정성 작업
@@ -21,8 +21,10 @@ description: 맑은소프트 Go 웹 저장소의 운영 안정성을 다룰 때 
 2. 타임아웃 값을 `limits.go` 한 곳에 두고 관계식(GO-OPS-02)을 확인한다. 범위를 넘는 작업은 워커·202 job으로 보낸다.
 3. 아래 체크리스트를 돌린다.
 4. 셸·systemd·배포 스크립트를 바꿨으면 대상 환경 실행 결과를 첨부한다(GO-TST-15).
+5. 백업·복구는 사내 표준에 규칙이 없는 **공백**이다. GO-OPS-13(제안)을 채택하지 않았으면 "백업·복구 리허설 없음"을 완료 보고의 남은 위험에 적는다.
 
 ## 체크리스트 — 타임아웃·종료
+- [ ] GO-OPS-01 `http.Server`에 타임아웃 4종(`ReadHeaderTimeout`·`ReadTimeout`·`WriteTimeout`·`IdleTimeout`)과 `MaxHeaderBytes`를 모두 설정, 값은 `limits.go` 한 곳. [서비스] malgn-go에는 `ReadTimeout`·`WriteTimeout`이 없으니 앱이 채운다. 필드 누락 아키텍처 테스트는 강제 후보다(규칙 자체는 필수).
 - [ ] GO-OPS-02 `외부 호출 < 요청 데드라인 < WriteTimeout`. 넘으면 워커나 202 job으로(예: 90s LLM 호출을 30s 데드라인 요청 안에서 하지 않는다).
 - [ ] GO-OPS-03 `signal.NotifyContext` → `/readyz` 실패 → drain 15s → `Shutdown` 30s. 워커는 새 claim 중단·진행분 대기, 끝나지 못한 job은 `interrupted`.
 - [ ] GO-OPS-04 panic은 잡 단위와 HTTP 요청 단위에서 recover.
@@ -43,8 +45,7 @@ description: 맑은소프트 Go 웹 저장소의 운영 안정성을 다룰 때 
 - [ ] GO-OPS-12 [공통] 정식 릴리스 전 rc, 프레임워크는 태그 배포.
 
 ## 채택을 선언한 경우에만 (확정 규칙 아님)
-- (제안: `&http.Server{` 필드 누락 아키텍처 테스트) GO-OPS-01 `http.Server`에 타임아웃 4종(`ReadHeaderTimeout`·`ReadTimeout`·`WriteTimeout`·`IdleTimeout`)과 `MaxHeaderBytes`를 모두 설정, 값은 `limits.go` 한 곳. [서비스] malgn-go에는 `ReadTimeout`·`WriteTimeout`이 없다.
 - (제안) GO-OPS-08 [서비스] 속도 제한 방식 선언 — 프로세스 로컬 토큰버킷은 노드 N개면 한도 N배. (a) 단일 노드 선언·설정 검사 고정 또는 (b) 로그인·결제 버킷만 PG 공유 카운터.
-- (제안) GO-OPS-13 정기 백업·보존 기간·RPO/RTO 선언, 릴리스마다 복구 시험 1회 + 결과 메타.
+- (제안) GO-OPS-13 백업·복구 공백 메우기 — 정기 백업·보존 기간·RPO/RTO 선언, 릴리스마다 복구 시험 1회 + 결과 메타. 채택하지 않으면 공백을 남은 위험으로 보고한다(절차 5).
 - (제안) GO-OPS-14 정적 산출물만 바뀐 변경은 fast 배포 — Go 코드·마이그레이션 diff 0은 게이트가 판정, readyz 게이트·롤백은 유지.
 - GO-OPS-11의 PII 마스킹, GO-OPS-12의 롤백 대상 이미지 스키마 버전 확인은 각 규칙 안의 (제안) 부분이다.

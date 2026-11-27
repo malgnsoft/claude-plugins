@@ -44,7 +44,7 @@ return malgn.Tx(ctx, func(tx pgx.Tx) error {
   4. 커밋한다.
   5. 후처리는 분리된 ctx로 한다. 후처리가 실패하면 무효화해 닫힌 쪽으로 둔다.
   - 롤백은 `WithoutCancel` 5s로 하고, 롤백이 실패하면 그 연결을 폐기한다.
-  - 잠금 순서는 문서로 고정한다. 잠금 순서 오류는 리뷰에서야 적발된다.
+  - 잠금 순서는 문서로 고정한다. 잠금 순서 오류는 리뷰 전에는 드러나지 않기 쉽다.
   - 큐는 `SKIP LOCKED` + lease로 처리한다. SQLite는 조건부 `UPDATE … RETURNING`을 쓴다.
 
 ## 3. 테넌트 격리 (malgn-go 모드별)

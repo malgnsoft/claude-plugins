@@ -1,6 +1,6 @@
 ---
 name: domain-go-schema-change
-description: 맑은소프트 Go 웹 저장소에서 쿼리·트랜잭션·테넌트 격리·마이그레이션을 추가하거나 고칠 때 여는 규칙 ID(GO-DB-*) 체크리스트 — 서비스형은 sqlc + pgx(확정, sqlx·ORM·런타임 SQL 로더 금지)와 malgn-go 모드별 격리(R-SQL-TENANT·R-OWNER·ErrNoTenant), 장비형은 database/sql + SQLite 연결 규칙, 공통으로 쓰기 관문 1개·Tx 안 외부 호출 금지(R-TX-EXTERNAL)·전진 전용 러너·sha256 드리프트 거부·마이그레이션 동결. backend-dev가 Go 쿼리·스키마를 구현할 때, architect가 데이터 계층을 설계할 때, reviewer·qa-engineer가 마이그레이션을 점검할 때 사용한다.
+description: 맑은소프트 Go 웹 저장소의 쿼리·트랜잭션·테넌트 격리·마이그레이션 규칙(GO-DB-*) 체크리스트 — 서비스형 sqlc + pgx와 malgn-go 모드별 격리, 장비형 SQLite 연결 규칙, 쓰기 관문·Tx 안 외부 호출 금지·러너. backend-dev가 Go 쿼리·스키마·마이그레이션을 추가하거나 고칠 때, architect가 데이터 계층을 설계할 때, reviewer가 마이그레이션을 점검할 때 사용한다.
 ---
 
 # Go 쿼리·트랜잭션·마이그레이션 작업
@@ -22,6 +22,7 @@ description: 맑은소프트 Go 웹 저장소에서 쿼리·트랜잭션·테넌
 2. 서비스형이면 저장소 `CLAUDE.md`의 malgn-go 모드(single/schema/multi)를 읽고 그 모드 행의 규칙만 적용한다(GO-DB-09).
 3. 마이그레이션은 새 번호 파일로만 추가한다. 적용된 파일을 고치지 않는다(GO-DB-14·15).
 4. 아래 체크리스트를 돌리고 실DB 테스트(skip 0)로 확인한다.
+5. `malgn check`·동결 테스트·러너 검사가 저장소에 없으면 통과로 적지 않고 미실행으로 따로 보고한다(GO-WF-02).
 
 ## 체크리스트 — [서비스]
 - [ ] GO-DB-01 쿼리는 **sqlc + pgx(네이티브)만** — sqlx·ORM·런타임 SQL 로더 금지. `db/queries/<모델>.sql`에 `-- name: X :one`, 생성물 재생성 diff 0.

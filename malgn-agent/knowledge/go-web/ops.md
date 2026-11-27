@@ -5,7 +5,7 @@
 규칙 ID·강제 표시·적용 범위 태그의 뜻은 플러그인 루트 기준 `knowledge/go-web/principles.md` "표기" 절을 따른다.
 
 ## 1. 타임아웃
-- **GO-OPS-01 [공통]** (제안: `&http.Server{` 필드 누락 아키텍처 테스트) `http.Server`에는 타임아웃 4종(`ReadHeaderTimeout`·`ReadTimeout`·`WriteTimeout`·`IdleTimeout`)과 헤더 상한 `MaxHeaderBytes`를 모두 설정한다.
+- **GO-OPS-01 [공통]** (규율 — 강제 후보: `&http.Server{` 필드 누락 아키텍처 테스트) `http.Server`에는 타임아웃 4종(`ReadHeaderTimeout`·`ReadTimeout`·`WriteTimeout`·`IdleTimeout`)과 헤더 상한 `MaxHeaderBytes`를 모두 설정한다.
   - 선례 값(ReadHeader/Read/Write/Idle): 5/30/60/60s·64KiB, 5/15/30/60s, 10/30/30/60s·16KiB.
   - 공백: malgn-go에는 ReadHeader·Idle·MaxHeaderBytes만 있다(`principles.md` "malgn-go 현재 공백" 3).
   - 한계값은 값마다 정본 1곳에 둔다. 패키지별 `limits.go`가 그 자리다.
