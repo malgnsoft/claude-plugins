@@ -9,6 +9,20 @@
 
 ---
 
+## [1.10.0] — 2026-11-27
+
+### Added
+- **AI-first Go 웹개발 표준.** 사내 Go 저장소 8곳(서비스형 PostgreSQL 4·장비형 SQLite 4)의 실제 구조·사고·검사 장치를 근거로 한 규칙 모음을 `knowledge/go-web/`(8파일)에 두고, 작업 유형별 스킬 5종(`domain-go-new-repo` 색인·부트스트랩/이행, `domain-go-route-api`, `domain-go-schema-change`, `domain-go-gates`, `domain-go-ops`)이 읽을 파일과 체크리스트를 안내한다. 규칙은 ID(`GO-*`·`AIF-*`)와 형태 태그(`[서비스]`/`[장비]`/`[공통]`), 강제 표시(`강제`/`규율`/`(제안)`)를 가진다. 쿼리 도구는 sqlc + pgx이고 서비스형 코어는 malgn-go다. 근거가 약하거나 외부 자료에서 온 규칙은 `(제안)`·`(외부 자료, 미검증)`으로 구분되어 확정 규칙처럼 쓰이지 않는다.
+- 에이전트 5종(backend-dev·architect·security·qa-engineer·devops)의 필수 학습자료에 "Go 웹 저장소(go.mod 있음·신규 생성)면 작업 전에 `domain-go-new-repo`를 호출한다" 한 줄을 추가했다. backend-dev는 Go 저장소에서 구현 방법을 Hono 계열 스킬이 아니라 Go 스킬이 정하고 보안 스킬 의무는 그대로다. 에이전트 MD 상시 비용이 합계 약 +1.4KB 늘었다.
+
+### Changed
+- `domain-security-audit-checklist`의 비밀번호 해시 권고를 "느린 해시"로 일반화하고 Go 저장소는 `domain-go-*`(GO-SEC-22)를 우선하도록 했다. 서비스형 Go에서 bcrypt import는 `malgn check` R-PASSWORD가 거부한다.
+
+### 근거 수준(알려진 한계)
+- 적용 시험은 시나리오당 1회, 일부는 보강 전 판본으로 수행했다. 기존 Go 저장소에서 스킬이 호출되는지(도달)는 확인됐으나, 새 서비스 생성에서는 스킬 없는 대조군과 결과 품질 차이가 크지 않았다(스킬이 더한 것은 OpenAPI 대조 테스트·skip 0 게이트·CLAUDE.md 포인터 등 일부). 서비스형 서버 타임아웃은 malgn-go가 옵션을 노출하지 않아 규칙이 "프레임워크 공백, 미충족 보고"로 적혀 있다. 독립 감사에서 나온 필수 수정은 모두 반영했고, Minor·누락 항목은 후속으로 남겼다.
+
+---
+
 ## [1.9.0] — 2026-11-18
 
 ### Added
