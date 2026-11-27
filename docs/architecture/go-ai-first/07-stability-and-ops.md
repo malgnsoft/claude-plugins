@@ -1,7 +1,7 @@
 # 07. 안정성·운영
 
 ## 1. 타임아웃
-- **GO-OPS-01 [공통]** (제안: `&http.Server{` 필드 누락 아키텍처 테스트) `http.Server`에는 타임아웃 4종(`ReadHeaderTimeout`·`ReadTimeout`·`WriteTimeout`·`IdleTimeout`)과 헤더 상한 `MaxHeaderBytes`를 모두 설정한다.
+- **GO-OPS-01 [공통]** (규율 — 강제 후보: `&http.Server{` 필드 누락 아키텍처 테스트) `http.Server`에는 타임아웃 4종(`ReadHeaderTimeout`·`ReadTimeout`·`WriteTimeout`·`IdleTimeout`)과 헤더 상한 `MaxHeaderBytes`를 모두 설정한다.
   - 선례:
     - vpn 5/30/60/60s·64KiB(`main.go:311-312`)
     - wall 5/15/30/60s(`server.go:10-19`)

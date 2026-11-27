@@ -36,3 +36,4 @@ reviewer-persona-panel-standard §5 형식. "강제 주장 / 실재 여부 / 판
 - 2026-11-27 / target_id `go-ai-first-docs-20261127` / 1차(최초, 풀패널) / `docs/reviewer/review-go-ai-first-docs-20261127.md` — 강제 주장 실재성, scan 경계 테스트 구현 방식(regex), 목 금지 범위, 결과 메타 판정 주체, 규칙 ID 부재에 집중.
 - 2026-11-27 / target_id `go-ai-first-docs-20261127` / 2차(풀패널, 재사용) / `docs/reviewer/review-go-ai-first-docs-r2-20261127.md` — 규칙 ID 정의·참조 정합, 강제 표시 누락·과장(R-TX-EXTERNAL 탐지 범위, GO-TST-18) 점검.
 - 2026-11-27 / target_id `go-ai-first-docs-20261127`(위임 표기 `go-ai-first-docs`) / 3차(풀패널, 재사용) / `docs/reviewer/review-go-ai-first-docs-r3-20261127.md` — 강제 표시 누락 0·부풀림 0 확인, 강제 슬롯 선례 혼입, 이관물에 대한 check-assets·check-docs FAIL 경로(고아 knowledge·개수 표기).
+- 2026-11-27 / target_id `go-ai-first-docs-20261127` / 4차(풀패널, 재사용 — 대상: 이관 결과물 knowledge/go-web·domain-go-* 스킬) / `docs/reviewer/review-go-skills-20261127.md` — 머리줄 105개 기계 diff, 검사기 3종 실행(WARN 기준선 유지), 제품 본문 grep, 스킬↔knowledge ID 정합, 정본 이중화.

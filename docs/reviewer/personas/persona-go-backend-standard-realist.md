@@ -37,3 +37,4 @@ reviewer-persona-panel-standard §5 형식. 지적마다 심각도·위치·확�
 - 2026-11-27 / target_id `go-ai-first-docs-20261127` / 1차(최초, 풀패널) / `docs/reviewer/review-go-ai-first-docs-20261127.md` — malgn.Tx 예제 시그니처, pgx 소유 규칙 vs 선례, 테넌시 모드, 장비형 마이그레이션 적용 시점 실측에 집중.
 - 2026-11-27 / target_id `go-ai-first-docs-20261127` / 2차(풀패널, 재사용) / `docs/reviewer/review-go-ai-first-docs-r2-20261127.md` — M1·M2·M4·M5·M6 해소 실물 재대조, malgn-go 마이그레이션 러너 too-new 거부 부재 확인.
 - 2026-11-27 / target_id `go-ai-first-docs-20261127`(위임 표기 `go-ai-first-docs`) / 3차(풀패널, 재사용) / `docs/reviewer/review-go-ai-first-docs-r3-20261127.md` — R2-M2 러너 공백 표기 실물 재대조, 새 인용 18건(sqlcheck·러너·SQLite·importcheck) 대조, 이관 시 malgn-go 이름 보존 범위.
+- 2026-11-27 / target_id `go-ai-first-docs-20261127` / 4차(풀패널, 재사용 — 대상: 이관 결과물 knowledge/go-web·domain-go-* 스킬) / `docs/reviewer/review-go-skills-20261127.md` — DB·Tx·마이그레이션 규칙 본문 원천 대조, 스킬 기술 단정(R-DB-DRIVER·R-TX-EXTERNAL) 검증, 이행 P0 일반화의 미결 표시 누락.
