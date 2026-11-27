@@ -11,7 +11,7 @@ description: 맑은소프트 Go 웹 저장소의 라우트·API 계약·보안 �
 
 ## Read 지시
 - 라우트 등록·스펙·에러·검증을 만지면 → `${CLAUDE_PLUGIN_ROOT}/knowledge/go-web/api-contract.md`
-- 인증·세션·권한·IDOR·시크릿·프록시 헤더·감사를 만지면 → `${CLAUDE_PLUGIN_ROOT}/knowledge/go-web/security.md`
+- 인증·세션·비밀번호·권한·IDOR·시크릿·프록시 헤더·감사를 만지면 → `${CLAUDE_PLUGIN_ROOT}/knowledge/go-web/security.md`
 - 표기를 모르거나 malgn-go 공백(등록 헬퍼·구조화 에러 부재)을 확인할 때 → `${CLAUDE_PLUGIN_ROOT}/knowledge/go-web/principles.md`
 - 매트릭스·IDOR 테스트를 쓸 때 → `${CLAUDE_PLUGIN_ROOT}/knowledge/go-web/testing-gates.md`
 - 쓰기 관문·Tx가 함께 바뀌면 → `${CLAUDE_PLUGIN_ROOT}/knowledge/go-web/db-migrations.md`
@@ -31,12 +31,11 @@ description: 맑은소프트 Go 웹 저장소의 라우트·API 계약·보안 �
 - [ ] GO-API-03 수기 `api/openapi.yaml` 정본 ↔ 라우트 표 **양방향** 대조(메서드·경로·공개 여부·권한 필드·에러 enum·상한).
 - [ ] GO-API-04 라우트 0개·스펙 0개로 통과하면 FAIL(공허성 역테스트).
 - [ ] GO-API-06 에러 응답은 `writeError` 하나로. [서비스] `http.Error` 금지(R-RESPONSE). DB 에러는 센티널로, 문자열 `Contains` 매핑 금지, 500은 `internal_error`만.
-- [ ] GO-API-07 봉투 형식 `{"error":{code,message,request_id,fields}}` (미결 2).
+- [ ] GO-API-07 봉투 형식 `{"error":{code,message,request_id,fields}}` (미결 2). [서비스]는 `malgn.WriteError`의 프레임워크 봉투 하나만 — 구조화 봉투를 섞지 않고 code·fields 부재는 미충족으로 보고.
 - [ ] GO-API-08 code 어휘 정본은 패키지 하나, 스펙 enum과 대조 테스트.
 - [ ] GO-API-09 없는 경로와 타 조직 id는 똑같이 404. 미등록 /api도 JSON 404·405.
 - [ ] GO-API-10 검증 4단계(디코드 → 형식 → 규칙 → DB 제약).
 - [ ] GO-API-11 디코드는 리소스 조회 **전**. 본문 상한은 라우트군별 상수 + `MaxBytesReader`.
-- [ ] GO-API-12 변경 API는 ETag + If-Match(없으면 428, 다르면 412), 412 후 프런트는 재조회·병합, 회귀 테스트.
 - [ ] [서비스] GO-API-14 TS 타입 생성물 diff 게이트(P1). [장비] GO-API-15 TS 수기 허용 — 봉투·CSRF·If-Match는 API 래퍼 한 곳, 같은 출처 `/api/`만.
 
 ## 체크리스트 — 보안 (`security.md`)
@@ -57,10 +56,11 @@ description: 맑은소프트 Go 웹 저장소의 라우트·API 계약·보안 �
 - [ ] GO-SEC-17 `X-Forwarded-*`·프록시 주입 인증 헤더는 신뢰 프록시일 때만(직접 연결 헤더 위조로 인증이 우회된다). Host 허용 목록이 비면 기동 거부.
 - [ ] GO-SEC-18~20 감사는 append-only(트리거·GRANT), 변경과 같은 tx, 보존은 delete guard + CHECK 하한.
 - [ ] GO-SEC-21 실패 제한 계정 5회/15분·IP 30회/15분, 없는 계정도 더미 해시, 잠금 DoS 대책 선택.
+- [ ] GO-SEC-22 비밀번호 해시. [서비스] `malgn.HashPassword`·`CheckPassword`만(R-PASSWORD가 bcrypt·md5·sha1 import FAIL). [장비] argon2id PHC 문자열, 저장 해시에서 읽은 비용 값에 상한.
 - [ ] [장비] GO-SEC-09 dev 인증은 빌드 태그 분리 + 출시 산출물 심볼 검사(자기시험 포함).
 
 ## 채택을 선언한 경우에만 (확정 규칙 아님)
-- (제안) GO-API-05 런타임 요청 검증 미들웨어 · GO-API-13 장기 작업 202 + job 리소스.
+- (제안) GO-API-05 런타임 요청 검증 미들웨어 · GO-API-13 장기 작업 202 + job 리소스 · GO-API-12 변경 API ETag + If-Match(없으면 428, 다르면 412), 412 후 프런트 재조회·병합(선례 1곳 — [서비스]에 428을 기본 강제하지 않는다).
 - (제안, 외부) GO-ST-10 업무 명칭 통일(경로·파일·테이블·프런트가 같은 용어) · GO-ST-11 메서드+경로 하나에 대표 구현 파일 하나 — 본문은 `${CLAUDE_PLUGIN_ROOT}/knowledge/go-web/structure.md`.
 - (제안) GO-SEC-13 사용자 지정 URL 3단 차단(등록 시·dial 시 재검사·리다이렉트 불추종).
 - GO-SEC-03의 세션 전체 폐기 범위, GO-SEC-06의 [장비] 헤더 집합 테스트, GO-SEC-08의 관리자 CLI 전용 생성은 각 규칙 안의 (제안) 부분이다.

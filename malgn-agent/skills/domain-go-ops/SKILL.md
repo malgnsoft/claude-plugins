@@ -24,8 +24,8 @@ description: 맑은소프트 Go 웹 저장소(서비스형·장비형)의 운영
 5. 백업·복구는 사내 표준에 규칙이 없는 **공백**이다. GO-OPS-13(제안)을 채택하지 않았으면 "백업·복구 리허설 없음"을 완료 보고의 남은 위험에 적는다.
 
 ## 체크리스트 — 타임아웃·종료
-- [ ] GO-OPS-01 `http.Server`에 타임아웃 4종(`ReadHeaderTimeout`·`ReadTimeout`·`WriteTimeout`·`IdleTimeout`)과 `MaxHeaderBytes`를 모두 설정, 값은 `limits.go` 한 곳. [서비스] malgn-go에는 `ReadTimeout`·`WriteTimeout`이 없으니 앱이 채운다. 필드 누락 아키텍처 테스트는 강제 후보다(규칙 자체는 필수).
-- [ ] GO-OPS-02 `외부 호출 < 요청 데드라인 < WriteTimeout`. 넘으면 워커나 202 job으로(예: 90s LLM 호출을 30s 데드라인 요청 안에서 하지 않는다).
+- [ ] GO-OPS-01 `http.Server`에 타임아웃 4종(`ReadHeaderTimeout`·`ReadTimeout`·`WriteTimeout`·`IdleTimeout`)과 `MaxHeaderBytes`를 모두 설정, 값은 `limits.go` 한 곳. 필드 누락 아키텍처 테스트는 강제 후보다(규칙 자체는 필수). [서비스] malgn-go가 서버를 내부에서 만들어 앱은 `ReadTimeout`·`WriteTimeout`을 채울 수 없다 — 우회하지 말고 "미충족(malgn-go 선결 과제)"으로 보고. 스트리밍 응답은 그 핸들러만 `http.ResponseController`로 데드라인 연장(제안).
+- [ ] GO-OPS-02 [장비] `외부 호출 < 요청 데드라인 < WriteTimeout`, [서비스] `외부 호출 < 요청 데드라인(기본 30s)`. 넘으면 워커나 202 job으로(예: 90s LLM 호출을 30s 데드라인 요청 안에서 하지 않는다).
 - [ ] GO-OPS-03 `signal.NotifyContext` → `/readyz` 실패 → drain 15s → `Shutdown` 30s. 워커는 새 claim 중단·진행분 대기, 끝나지 못한 job은 `interrupted`.
 - [ ] GO-OPS-04 panic은 잡 단위와 HTTP 요청 단위에서 recover.
 

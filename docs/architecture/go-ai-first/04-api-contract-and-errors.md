@@ -41,9 +41,10 @@ func (r *Router) Handle(method, path string, p Policy, h http.HandlerFunc) {
   - DB 에러는 저장 계층에서 드라이버 코드나 센티널로 바꾼다. 문자열 `Contains` 매핑은 쓰지 않는다(vpn `errors.go:81-93`).
   - 500은 `internal_error`만 응답하고, 상세는 로그에만 남긴다(8곳 공통).
   - 함수 하나로만 응답하는지와 매핑 규칙은 규율이다.
-- **GO-API-07 [공통]** (규율, 미결 2) 봉투는 vpn 형식을 쓴다.
+- **GO-API-07 [공통]** (규율, 미결 2) 봉투는 vpn 형식을 쓴다. [서비스]는 아래 예외를 따른다.
   - 필드 이름을 바꿔야 하는 곳: scan(`reason_code`·`details`), vault(`request_id`가 error 밖에 있음), access(`{ok,data}`).
   - 문자열 봉투를 쓰는 곳: go·cloud `{"error":"..."}`, kc `CODE:detail`. 문자열에는 안정된 code가 없어서 i18n·테스트와 기계적으로 대조할 수 없다. 09 §3 선결 2.
+  - [서비스] 예외 — 프레임워크 봉투 하나만 쓴다. 에러는 `malgn.WriteError`·`malgn.NewHTTPError`로만 낸다. 프레임워크가 404·503·504·500을 `{"error":"..."}`로 직접 내므로(`respond.go:36-60`) 앱이 구조화 봉투를 따로 내면 한 API에 두 형식이 섞인다. code·fields·봉투 안 request_id와 GO-API-08 대조는 선결 2 전까지 미충족으로 보고한다.
 - **GO-API-08 [공통]** (강제: 에러 code↔스펙 enum 대조 테스트) code 어휘의 정본은 패키지 하나에 둔다(scan `apierr` `:16-71`).
   - 선례: kc `TestErrorCodesMatchSpec`(`routes_test.go:219`). kc는 프런트 i18n 키도 같은 enum과 대조한다.
 - **GO-API-09 [공통]** (규율) 존재하지 않는 경로와 다른 조직의 id에는 똑같이 404를 낸다(scan `server.go:160-162`). 등록되지 않은 /api 경로도 JSON 404·405로 응답한다(wall `router.go:72-85`).
@@ -62,7 +63,7 @@ func (r *Router) Handle(method, path string, p Policy, h http.HandlerFunc) {
   - 취약점을 피하려고 우회 코드를 쓸 때는 사유와 수정 버전을 주석에 남긴다. 툴체인은 go1.27.4 이상으로 고정한다. access는 GO-2026-6859를 피하려고 LimitReader를 쓰고 사유를 주석에 남겼는데(`server.go:375-377`), 이 취약점은 go1.27.4에서 수정됐다.
 
 ## 5. 낙관적 잠금·장기 작업
-- **GO-API-12 [공통]** (규율) 변경 API는 ETag를 내보내고 If-Match를 요구한다(wall `firewall.go:151-164`).
+- **GO-API-12 [공통]** (제안) 변경 API는 ETag를 내보내고 If-Match를 요구한다(wall `firewall.go:151-164`). 선례 1곳이고 malgn-go 지원이 없다 — 채택을 선언한 저장소만 건다. [서비스]에 428을 기본으로 강제하지 않는다.
   - If-Match가 없으면 428, 값이 다르면 412다.
   - 412를 받은 프런트는 최신본을 다시 받아 병합한다. 그대로 다시 저장하면 필드가 유실된다(wall fix 사례).
   - 이 흐름에는 회귀 테스트를 둔다.

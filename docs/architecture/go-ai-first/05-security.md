@@ -74,7 +74,7 @@
   - 사고: wall에서 보존 기간을 연장했다가 단축하는 왕복으로 하한이 우회됐다.
   - 해시 체인은 변조를 탐지할 뿐 막지는 못한다(vault). 쓸지는 선택이다.
 
-## 6. 로그인 잠금
+## 6. 로그인 잠금·비밀번호
 - **GO-SEC-21 [공통]** (규율) 실패 제한을 계정 5회/15분, IP 30회/15분으로 둔다(cloud `console.go:25-26`, scan `server.go:80-85`, wall `auth/service.go:32-34`).
   - 계정이 없어도 더미 해시를 계산해 응답 타이밍을 맞춘다(cloud `:45-46`, access `limiter.go:20`).
   - 계정 잠금은 공격자가 특정 계정을 일부러 잠그는 DoS가 될 수 있다. 다음 중 하나를 고른다.
@@ -82,3 +82,7 @@
     - 지연 증가.
     - IP+계정 조합 키.
   - 다중 노드에서 제한을 공유하는 방법은 GO-OPS-08을 본다.
+- **GO-SEC-22 [공통]** (강제(부분): [서비스] `malgn check` R-PASSWORD / [장비] 규율) 비밀번호는 느린 해시로만 저장한다.
+  - [서비스] go `malgn.HashPassword`·`CheckPassword`(argon2id, `api/password.go`)만 쓴다(cloud `console.go:163`). R-PASSWORD가 bcrypt·md5·sha1 import를 FAIL시킨다(go `gocheck.go:113-114`, TOTP용 HMAC-SHA1 제외). 그 밖의 알고리즘은 규율이다.
+  - [장비] argon2id PHC 문자열(wall `auth/password.go`, vault `auth/password.go`, access `auth/password.go`, scan `auth/auth.go`). 비용 값은 19MiB/t=2(wall·scan·go)부터 64MiB/t=3(access)까지 갈린다.
+  - 저장 해시에서 읽은 비용 값은 상한으로 자른다(go·vault·access). 비교는 상수시간이다.

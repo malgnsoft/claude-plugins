@@ -21,7 +21,7 @@
 ## 2. 계층
 - **GO-ST-03 [공통]** (규율, 미결 5) 계층은 `handler → service → 저장소` 3단으로 나눈다.
   - 저장소는 서비스형이면 sqlc `Queries`, 장비형이면 store 함수다.
-  - 기계 강제는 연결 소유 규칙(GO-ST-05)뿐이다.
+  - 기계 강제는 연결 소유 규칙(GO-ST-05 — [서비스]는 R-DB-DRIVER, [장비]는 소유 테스트를 둔 저장소만)뿐이다.
   - handler: 디코드·형식 검증·응답을 맡는다(kc `checkout/service.go:3`).
   - service: 규칙과 Tx 경계를 맡는다. 순수 판정 로직은 DB에 의존하지 않는 패키지로 분리한다(scan `authorization`·`risk`).
   - 이유: 경계가 없으면 코드가 한곳으로 쏠린다.
@@ -37,7 +37,7 @@
 ## 3. 금지·경계
 - **GO-ST-04 [공통]** (제안: 아키텍처 테스트) `package main`은 `cmd/` 아래에만 둔다.
   - 현재 어기는 곳은 cloud·kc이고, 이행 계획은 09 §2에 있다.
-- **GO-ST-05 [공통]** (강제: [서비스] `malgn check` R-DB-DRIVER, [장비] 드라이버 import 소유 테스트) **DB 연결·풀 생성 API**는 저장 계층만 쓴다.
+- **GO-ST-05 [공통]** (강제(부분): [서비스] `malgn check` R-DB-DRIVER / [장비] 규율 — 강제 후보: 드라이버 import 소유 테스트) **DB 연결·풀 생성 API**는 저장 계층만 쓴다.
   - pgx **타입**(`pgx.Tx`, `pgx.ErrNoRows`, `pgtype.*`)은 어느 계층에서나 쓸 수 있다. `malgn.Tx`가 fn에 `pgx.Tx`를 넘기기 때문이다. kc에서도 db 밖 비테스트 파일 다수가 pgx를 import한다.
   - R-DB-DRIVER(`gocheck.go:106-110,153-154`):
     - 금지: `database/sql`·`lib/pq`·`pgxpool` import, `pgx.Connect`·`ConnectConfig` 호출. 테스트 파일은 제외한다.
@@ -45,15 +45,16 @@
   - scan(malgn-go 미사용) 선례: `helper_test.go:157`가 **정규식**으로 `pgxpool`·`pgx.Connect`·`sql.Open`·`database/sql`을 찾는다(`:163`).
     - 정규식은 주석·문자열에서도 오탐한다.
     - go/parser는 import·선언만 본다. 선례: `dao_rule_test.go:47`의 `*Pool` 메서드 동결.
-  - [장비] access `rules.go:76-84`: `database/sql`·sqlite 드라이버는 store·migrate만 import한다. store는 `ErrNoRows` 같은 에러를 자기 이름으로 다시 내보낸다(`:77`).
+  - [장비] (규율) sqlite 드라이버 import는 저장 패키지만 한다(access store·migrate, vault database, vpn storage/sqlite·backup). wall은 cmd·events·retention에도 있다.
+  - [장비] (제안) `database/sql`까지 store·migrate로 좁히는 것은 access 1곳 선례다(`rules.go:76-84`). store는 `ErrNoRows` 같은 에러를 자기 이름으로 다시 내보낸다(`:77`). wall·vault·vpn은 `database/sql`을 여러 패키지가 import한다.
 - **GO-ST-06 [공통]** (제안) 외부 의존은 허용 목록에 있어야 한다.
   - 목록에는 의존마다 사유 1줄을 적고, 의존을 추가한 커밋에서 함께 갱신한다.
   - 선례: access `importcheck`(`check.go:154-170`) 1곳.
 
 장비형 소유 테스트 의사코드(그대로는 컴파일되지 않음):
 ```go
-// [장비] database/sql·sqlite 드라이버는 internal/store만 (access 방식)
-var owners = map[string][]string{"database/sql": {"internal/store"}, "modernc.org/sqlite": {"internal/store"}}
+// [장비] sqlite 드라이버는 저장 패키지만(규율). "database/sql" 항목은 (제안)을 채택했을 때만 넣는다(access 방식)
+var owners = map[string][]string{"modernc.org/sqlite": {"internal/store", "internal/migrate"}}
 skip := map[string]bool{".git": true, ".claude": true, "node_modules": true, "testdata": true}
 for _, f := range parseGoFiles(t, root, skip) {   // go/parser ImportsOnly, _test.go 제외
   for _, spec := range f.AST.Imports {

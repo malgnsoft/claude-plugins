@@ -69,7 +69,7 @@
 
 ## AIF-08. 맥락은 한 곳에서 끝내고 의존은 최소로 한다
 - 규칙: 표준 라이브러리를 우선한다. 직접 의존은 허용 목록에 사유 한 줄과 함께 올린다(GO-ST-06).
-- 근거: 직접 의존 수는 go 2개, vault 3개, wall·scan 4개, access 6개다.
+- 근거: `go.mod` 직접 require 수는 go 2개, vault 3개, wall·scan 4개, access 6개, vpn 10개, kc 12개다.
 - 강제 수단: access `deps-allowlist.txt`와 importcheck. 이 장치는 `// indirect` 표기로 우회하는 것까지 잡는다.
 - 위반 사례는 미확인이다. 이 원칙 전체가 **(제안)**이다.
 
