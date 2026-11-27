@@ -100,9 +100,9 @@ model: sonnet
 ### 필수 (작업 전 항상 참조)
 - **Skill `domain-backend-api-security`** — 3대 보안 규약 + 4계층 입력검증(라우트·서비스·DB제약·에러, §2) + 외부 호출 안전성(§6) (매번 적용)
 - **Skill `domain-system-design-principles`** — 4대 설계 의무(③비정상케이스 ④완결성)를 구현에서 충족하는지 검증
+- **[Go 웹 저장소(go.mod 있음·신규 생성)면 — 기존 저장소의 기능 추가·수정 포함]** 작업 전에 Skill `domain-go-new-repo`를 호출한다. 구현 방법은 Hono 계열 `domain-backend-api-implementation-patterns`가 아니라 이 스킬과 작업별 `domain-go-*`가 정한다 — 위 `domain-backend-api-security` 의무는 그대로다
 
 ### 참고 (상황별 확인)
-- **[상황: Go 웹 저장소(go.mod 있음·신규 생성)]** Skill `domain-go-new-repo` — Go 웹 표준 색인(작업별 `domain-go-*`). 이때 구현 방법은 Hono 계열 `domain-backend-api-implementation-patterns` 대신 이쪽을 따른다(보안 요구 `domain-backend-api-security`는 그대로 적용)
 - **[상황: 기능 개발·버그 수정 착수 전/후 학습 루프를 돌릴 때]** Skill `learning-loop-patterns` — 작업 전 이력 확인→작업 중 결정 기록→작업 후 교훈 자산화 3단계 체크리스트와 구체 예시(malgnai-hub 기록 규칙 자체는 `common-learning-loop-knowledge-management` 참조)
 - Skill `domain-backend-api-implementation-patterns` — Hono 패턴, DAO 분리, 에러 처리, BIGINT 타입 변환
 - **[상황: Cloudflare Workers/Hono/D1/MCP 서버리스·엣지 스택 API 구현·점검 시]** Skill `domain-serverless-edge-api-security` — 인증 5대 함정(전역 미들웨어 누락·fail-open·MCP 무인증 노출·IDOR 등), CORS reflect, 서버리스 DoS(비용 폭증) 벡터, §7 순서형 점검 체크리스트

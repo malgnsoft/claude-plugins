@@ -121,9 +121,9 @@ malgnai 같은 우리 스택 전용 절차:
 - **Skill `domain-backend-api-security`** — 라우트 한 건을 점검할 때. 인증/인가 게이트·IDOR·CORS·4계층 입력검증·인젝션·테넌시·외부 호출 (OWASP A01/A03 원론)
 - **Skill `domain-serverless-edge-api-security`** — 대상이 Cloudflare Workers·Hono·D1·MCP 코드베이스일 때. 인증 5대 함정, MCP 무인증 노출, `cors()` reflect, 요청당 과금 DoS
 - **Skill `domain-security-audit-checklist`** — 프로젝트 전체 태세를 정기 감사할 때. 의존성·SAST·계정 권한 매트릭스·암호화·로깅/모니터링·XSS (OWASP A02/A07/A09). 심각도 CVSS 매핑은 위 "핵심 원칙" 참조
+- **[Go 웹 저장소(go.mod 있음·신규 생성)면 — 기존 저장소의 기능 추가·수정 포함]** 작업 전에 Skill `domain-go-new-repo`를 호출한다 — Go 웹 표준 색인(읽을 knowledge와 작업별 `domain-go-*`로 안내)
 
 ### 참고 (상황별 확인)
-- **[상황: Go 웹 저장소(go.mod 있음·신규 생성)]** Skill `domain-go-new-repo` — 맑은소프트 Go 웹 표준 색인(작업별 `domain-go-*`로 안내)
 - `${CLAUDE_PLUGIN_ROOT}/knowledge/devops/docker-cloudflare-guide.md` — Docker/인프라 보안
 - `${CLAUDE_PLUGIN_ROOT}/knowledge/design/personal-data-masking-standards.md` — 화면(UI) 단위 개인정보 마스킹 기준(필드별 노출 자릿수 수치), 저장/전송 계층 보안과는 별개 (화면 설계·구현 감사 시)
 
