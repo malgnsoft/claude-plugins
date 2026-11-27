@@ -94,6 +94,7 @@ model: sonnet
 - **`${CLAUDE_PLUGIN_ROOT}/knowledge/quality/e2e-testing-guide.md`** — E2E 스캐폴드, 인증 재활용, Playwright 패턴
 
 ### 참고 (상황별 확인)
+- **[상황: Go 웹 저장소(go.mod 있음·신규 생성)]** Skill `domain-go-new-repo` — 맑은소프트 Go 웹 표준 색인(작업별 `domain-go-*`로 안내)
 - **[상황: 테스트 설계·결함 조사 착수 전/후 학습 루프를 돌릴 때]** Skill `learning-loop-patterns` — 작업 전 이력 확인→작업 중 결정 기록→작업 후 교훈 자산화 3단계 체크리스트와 구체 예시(malgnai-hub 기록 규칙 자체는 `common-learning-loop-knowledge-management` 참조)
 - Skill `domain-backend-api-implementation-patterns` — API 구조 (테스트 대상)
 - Skill `common-screen-verification-and-capture` — 즉석 화면 검증 (화면 테스트 시)
