@@ -9,6 +9,17 @@
 
 ---
 
+## [1.11.0] — 2026-12-02
+
+### Removed
+- **Go 웹개발 표준을 플러그인에서 제거.** 회사 공통 플러그인에는 특정 개발자만 쓰는 Go 전용 자산을 두지 않는다. v1.10.0에서 추가했던 스킬 5종(`domain-go-new-repo`·`domain-go-route-api`·`domain-go-schema-change`·`domain-go-gates`·`domain-go-ops`)과 `knowledge/go-web/`(8파일)을 모두 삭제했다. 스킬은 41종·knowledge는 40개가 된다. **`domain-go-*` 스킬을 직접 호출하던 사용자는 더 이상 쓸 수 없다.**
+- 에이전트 5종(backend-dev·architect·security·qa-engineer·devops)의 "Go 웹 저장소면 작업 전에 `domain-go-new-repo`를 호출한다" 줄을 삭제했다. 상시 비용이 줄었다(에이전트 본문 합계 약 −1.2KB).
+
+### Changed
+- `domain-security-audit-checklist`의 비밀번호 해시 항목에서 Go 저장소 전용 서술을 빼고 일반 원칙(느린 해시, 평문 저장 금지)만 남겼다.
+
+---
+
 ## [1.10.0] — 2026-11-27
 
 ### Added
