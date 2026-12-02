@@ -96,7 +96,6 @@ model: opus
 ### 필수 (작업 전 항상 참조)
 - **Skill `domain-system-design-principles`** — 설계 4대 의무 + 7대 재사용 기법 체크리스트 (매번 적용)
 - **Skill `domain-backend-api-security`** — "언제 정하는가"(구조적 결정 vs 로직 강도 — 이 단계에서 무엇까지 확정할지의 분류 정본) + 설계 수준 보안 규약: 인증 게이트·PUBLIC_PATHS(§1), 4계층 입력검증(§2), 멀티테넌시 격리(§5), 외부 호출 안전성(§6). OWASP A01/A03(접근제어·인젝션) 원론 포함
-- **[Go 웹 저장소면 — 신규 생성, 기존 저장소의 기능 추가·수정 포함]** 작업 전에 Skill `domain-go-new-repo`를 호출한다 — 코어 게이트 후 코어 가이드·작업 규율로 안내
 
 ### 참고 (상황별 확인)
 - Skill `domain-architecture-patterns-reference` — C4 모델, 아키텍처 패턴, REST API 설계, 분산·동기화 패턴
