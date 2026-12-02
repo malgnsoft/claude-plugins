@@ -26,7 +26,7 @@ func (r *Router) Handle(method, path string, p Policy, h http.HandlerFunc) {
 ```
 
 ## 2. 계약
-- **GO-API-03 [공통]** (강제: 스펙↔라우트 대조 테스트) `api/openapi.yaml`을 손으로 쓰고, 이를 정본으로 삼는다. 이 스펙과 라우트 표를 **양방향**으로 대조한다.
+- **GO-API-03 [공통]** (강제: 스펙↔라우트 대조 테스트) `contract/openapi.yaml`(GO-ST-01)을 손으로 쓰고, 이를 정본으로 삼는다. 이 스펙과 라우트 표를 **양방향**으로 대조한다.
   - 대조 대상: 메서드·경로, 공개 여부, 권한 확장 필드, 에러 enum, 상한.
   - 선례: vault `openapi_test.go:13-60`(장비형), scan `openapi_test.go:102-129,246,262`, kc `routes_test.go:161`.
 - **GO-API-04 [공통]** (강제: 공허성 역테스트) 라우트 0개나 스펙 0개 상태로 대조 테스트가 통과하면 FAIL로 처리한다(kc `routes_test.go:172`).

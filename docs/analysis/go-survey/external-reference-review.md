@@ -8,11 +8,11 @@
 | 구조 검사 출력(경로·줄·규칙·측정값·허용값), 신규 저장소 강제 / 기존 저장소 래칫 | GO-TST-17, 09 §2 |
 | 예외(경로·규칙·사유·승인자·재검토일) + 사람 승인, AI의 한도·검사·assertion 약화 금지 | GO-TST-18, GO-WF-10 |
 | 모듈 README, `docs/modules.md`, 읽는 코드량 500~1,000줄 | GO-WF-09 |
-| 업무 명칭 일관, 엔드포인트↔파일 대응, routes 파일에 정책 노출 | GO-ST-10·11, GO-API-02 |
+| 업무 명칭 일관, 엔드포인트↔파일 대응, routes 파일에 정책 노출 | GO-ST-10·11·17, GO-API-02 |
 | 크기·복잡도 수치 | GO-ST-07(제안, 실측 후 조정) |
 | Definition of Done, 미실행 검사를 성공으로 보고하지 않음 | GO-WF-02 |
 | 병렬 작업은 소유 범위로 분리, 공유 지점은 조정 | GO-WF-06 |
-| 수직 모듈 + 엔드포인트 파일 + 필요 시 서비스 추출 | 02 "미결 5 절충안", 00 미결 5 |
+| 수직 모듈 + 엔드포인트 파일 + 필요 시 서비스 추출 | GO-ST-03(서비스 계층 의무 없음, 여러 테이블 업무만 업무 함수), AIF-10, 00 미결 5 |
 
 ## 2. 반영하지 않은 항목
 | 외부 자료 항목 | 판단 | 이유 |
@@ -21,7 +21,7 @@
 | "sqlc 자체는 이름 있는 SQL 파일 파싱을 제공하지 않는다" | **사실과 다름** | sqlc는 쿼리마다 `-- name: <name> <command>` 주석을 요구한다. 예를 들어 `-- name: GetAuthor :one`에서 `func (q *Queries) GetAuthor(ctx, id) (Author, error)`를 생성한다(docs.sqlc.dev "Query annotations"). 공식 튜토리얼의 `query.sql` 한 파일에는 GetAuthor·ListAuthors·CreateAuthor·UpdateAuthor·DeleteAuthor 5개 쿼리가 들어 있다(docs.sqlc.dev "Getting started with PostgreSQL"). 모델별 SQL 파일·쿼리 이름·한 모듈 소유라는 원래 의도는 sqlc만으로 충족된다(GO-ST-01) |
 | `pgx/stdlib`(database/sql 드라이버)로 래핑 | 반영 안 함 | `malgn.Tx`는 fn에 `pgx.Tx`를 넘긴다(`api/db.go:50`). `malgn check` R-DB-DRIVER는 `database/sql` import를 금지한다. 네이티브 pgx를 쓴다 |
 | Chi / `net/http` 자유 선택 | 반영 안 함 | 서비스형 코어를 malgn-go(ServeMux)로 강제한다는 결정과 충돌한다. 장비형은 wall·access의 chi를 허용 사례로 둔다 |
-| Repository 계층 절대 금지, Controller/Service 의무 없음 | 부분 반영 | 채택된 기본 결정은 3단이다(00 결정 5, 권고 채택). 절충안은 02 "미결 5 절충안"에 병기하고 00 미결 5로 올렸다 |
+| Repository 계층 절대 금지, Controller/Service 의무 없음 | 반영(제안) | 수기 DAO·Repository 금지는 GO-QRY-06, 서비스 계층 의무 없음은 GO-ST-03. 단 저장소 자체는 sqlc 생성 패키지로 정의해 남긴다. 이 구조를 쓴 사내 저장소가 없어 00 미결 5에서 시험 후 확정한다 |
 | Nuxt·Tailwind·features 폴더, 배포(Caddy·systemd·GH Actions·SSM) | 범위 밖 | 이번 범위는 Go 백엔드와 API 계약이다. 프런트 라운드로 미룬다 |
 | `make module` 스캐폴딩 등 make 인터페이스 10종 | 반영 안 함 | 서비스형에는 `malgn new`가 있다. 게이트는 `make gate`·`verify-meta`만 정한다(GO-TST-12·14). 나머지는 근거가 없다 |
 | "Claude Code 훅은 CI를 대체하지 않는다" | 이미 반영 | GO-TST-12(원격·로컬 같은 명령), access "훅으로 못 막음" 사례 |

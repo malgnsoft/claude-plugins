@@ -25,6 +25,11 @@
 - 동시성: 사용자 단위 `pg_advisory_xact_lock`(queries/checkout.sql:44), 주문 행 `FOR UPDATE`(:73), 워커 claim `FOR UPDATE SKIP LOCKED`(push.sql:166, exam_authoring.sql:210 등) + 리스(`next_attempt_at = @lease_until`, push.sql:230).
 - 컨텍스트: 외부 호출마다 상수 타임아웃(`httpkit/limits.go` — LLM 90s:37, TTS 20s:53, 결제 10s:405 등)으로 `context.WithTimeout`.
 - 마이그레이션: 전진 전용 실행(러너는 `.up.sql`만 embed). `.down.sql`은 0012부터 존재하나 러너 미사용 — 왕복 검증 스크립트용(`scripts/qa-gifts-migration-roundtrip.sh`). 번호 공백 0023~0029 허용(`docs/guides/checkout-dev-db.md:7`, 병렬 브랜치 충돌 회피로 추정 — 근거 문서 미확인). `schema_test.go:49,132,169` 신규 스키마·2회 적용 무해·시드 2회 무해 테스트.
+- 쿼리 파일 단위(GO-QRY-01·02·04·07 근거): `db/queries/` 28파일은 테이블이 아니라 업무 도메인 단위이고, 쿼리 이름 접두어(`AccessGetProduct`)와 `internal/` 패키지 이름이 같다(모듈 단위 선례 1곳). `access.sql` 하나가 entitlements·products·courses·users·product_courses를 다룬다.
+  - 쓰기 겹침(정규식 근사 — 주석, `FOR [NO KEY] UPDATE [SKIP LOCKED]`, `DO UPDATE SET` 제거 후 `INSERT INTO|UPDATE|DELETE FROM <식별자>`): 쓰기 대상 테이블 66개 중 20개를 2개 이상 파일이 쓴다. 그중 `account.sql`(탈퇴 등 계정 횡단)과 다른 파일의 겹침은 집계 방식에 따라 11~13개, 나머지는 exam_authoring↔exam_engine, authoring↔review, admin↔operator.
+  - 다중 테이블 쓰기 문장(같은 정규식, `-- name:` 단위): kc 쿼리 638개 중 0개(쓰기 CTE 0). 대조로 millecloud `api/db/queries` 116개 중 3개(쓰기 CTE 4개).
+  - cascade FK(마이그레이션 33파일, up 24 기준): 테이블 73개 중 41개가 cascade FK를 가진다. 정확히 하나만 가진 것 36개, 그중 21개가 `users`의 자식이다. 둘 이상은 5개(lesson_progress·course_completions·drill_attempts·review_queue·subtitle_cues). cascade가 탈퇴 정리 수단이라 "부모의 일부" 판정 기준이 될 수 없다는 근거다(GO-QRY-02). 복합 FK(`subtitle_cues`의 `(lesson_id, lang)`)는 단순 정규식이 놓치므로 집계 때 따로 확인한다.
+- 경로·패키지 대응(GO-ST-17~19 근거, `contract/openapi.yaml` 경로 키 정규식 근사): 경로 213개, 형태는 `/api/v1/<대상>/<자원>`(대상 세그먼트 admin 125·me 39·auth 10 등). 대상을 걷어낸 자원 종류는 49~57개(어떤 세그먼트를 '대상'으로 볼지 휴리스틱에 따라 다름). `internal/` 패키지 28개 중 자원명과 같은 이름은 8개(exam·gifts·ops·placement·push·settings·support·waitlist). 인프라 패키지(adapters·lib·httpkit·appconfig·worker)가 업무 패키지와 같은 폴더에 있다. `server/` 루트 package main 파일은 74개(통합 테스트·CLI·개발용 혼재, GO-ST-04 사례).
 - 테넌시: 없음(single). 소유권은 WHERE에 user_id(`CheckoutGetOrderForUser`, service.go:249 — 남의 주문도 404). 페이징 방식은 미확인.
 
 ## 5. API·에러·검증
