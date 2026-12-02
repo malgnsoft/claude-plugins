@@ -6,7 +6,7 @@
 
 **이 파일은 기존 저장소 트랙의 색인이다 — 규칙 본문(이유·선례·예외)은 knowledge에만 있다. 시작 전에 `principles.md`(표시·태그의 뜻)와 아래 지도의 작업 유형 행 파일을 1개 이상 Read한다(색인만 보고 진행 금지).** 기존 저장소 기능 추가·수정이면 이어서 `domain-go-route-api`·`domain-go-schema-change`·`domain-go-gates`·`domain-go-ops` 중 해당 스킬을 연다.
 
-## go-web knowledge 지도 (폴더 경로는 `SKILL.md`의 "기존 저장소 트랙 파일" 줄)
+## go-web knowledge 지도 (아래 파일은 모두 플러그인의 go-web knowledge 폴더에 있다 — 치환된 폴더 경로는 이 파일로 안내한 스킬 본문에 적혀 있다: 라우터 `SKILL.md`의 "기존 저장소 트랙 파일" 줄, 작업 스킬의 "그 밖의 작업 유형" 줄)
 
 | 작업 유형 | Read |
 |---|---|

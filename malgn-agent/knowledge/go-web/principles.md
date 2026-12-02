@@ -2,7 +2,7 @@
 
 > owner: trainer
 
-> **적용 범위**: 이 폴더(`knowledge/go-web/`)는 **malgngo-core를 쓰지 않는 기존 Go 웹 저장소**(malgn-go 위의 서비스형, 장비형 SQLite)와 사용자가 코어를 쓰지 않기로 명시 결정한 새 저장소의 규칙 정본이다. 같은 워크스페이스에 malgngo-core가 있을 때만 쓰고, 진입은 Skill `domain-go-new-repo`의 게이트·트랙 판정을 거친다. malgngo-core 프로젝트에서는 코어 가이드가 정본이고 이 폴더의 GO-* 규칙을 적용하지 않는다 — 두 트랙에 공통인 작업 규율(완료 조건·리뷰 라운드·실기 증빙)은 코어 트랙(`domain-go-new-repo`의 `core-track.md`)이 자기 문장으로 가진다.
+> **적용 범위**: 이 폴더(`knowledge/go-web/`)는 **malgngo-core를 쓰지 않는 기존 Go 웹 저장소**(malgn-go 위의 서비스형, 장비형 SQLite)와 사용자가 코어를 쓰지 않기로 명시 결정한 새 저장소의 규칙 정본이다. 같은 워크스페이스에 malgngo-core가 있을 때만 쓰고, 진입은 Skill `domain-go-new-repo`의 게이트·트랙 판정을 거친다. malgngo-core 프로젝트에서는 코어 가이드가 정본이고 이 폴더의 GO-* 규칙을 적용하지 않는다. 예외는 두 트랙 공통 규율인 GO-WF-03·04(`ai-workflow.md`)와 GO-TST-15의 규칙 문장(`testing-gates.md`)이다 — 정본은 이 폴더 하나이고 코어 트랙(`domain-go-new-repo`의 `core-track.md`)은 그 항목을 가리키기만 한다. 코어 트랙의 완료 조건은 `core-track.md`가 가진다.
 
 맑은소프트 AI-first Go 웹개발 표준의 진입 문서다. AI가 개발·테스트·유지보수하기 쉬운 Go 저장소의 구조와 절차를 정하고, 보안·안정성은 기본값으로 확보한다.
 

@@ -2,7 +2,7 @@
 
 > owner: trainer
 
-규칙 ID·강제 표시·적용 범위 태그의 뜻은 플러그인 루트 기준 `knowledge/go-web/principles.md` "표기" 절을 따른다. 이 문서의 규칙은 **대상 Go 저장소 안**의 작업 단위·리뷰·문서 규칙이며 기존 저장소 트랙의 정본이다. malgngo-core 프로젝트에서는 같은 성격의 규율(완료 조건·리뷰 라운드·지적 닫기)을 Skill `domain-go-new-repo`의 `core-track.md`가 코어에 맞춰 가진다.
+규칙 ID·강제 표시·적용 범위 태그의 뜻은 플러그인 루트 기준 `knowledge/go-web/principles.md` "표기" 절을 따른다. 이 문서의 규칙은 **대상 Go 저장소 안**의 작업 단위·리뷰·문서 규칙이며 기존 저장소 트랙의 정본이다. GO-WF-03·04(와 `testing-gates.md` GO-TST-15의 규칙 문장)는 두 트랙 공통 규율이고 정본은 여기 하나다 — malgngo-core 프로젝트용 Skill `domain-go-new-repo`의 `core-track.md`는 이 항목을 가리키기만 하므로, 고치면 코어 트랙에도 그대로 적용된다. GO-WF-05와 나머지 항목은 기존 저장소 트랙 전용이고, 코어 트랙의 완료 조건은 `core-track.md`가 가진다.
 
 ## 1. 작업 단위
 - **GO-WF-01 [공통]** (규율) 슬라이스 하나는 수직 기능 하나다. 다음을 한 브랜치·한 워크트리에 담는다: 라우트 1~3개, 스펙, 마이그레이션, 매트릭스를 포함한 테스트.

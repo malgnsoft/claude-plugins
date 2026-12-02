@@ -14,7 +14,7 @@
 | `design/` | ux-designer, visual-designer, security(마스킹 기준만) | UX 설계, HTML 브랜드 스타일가이드, 퍼블리싱 스타일가이드 템플릿, 화면 개인정보 마스킹 기준 |
 | `architecture/` | architect | 시스템 설계 패턴, API 설계 |
 | `backend/` | backend-dev | Hono/D1 구현 패턴, DAO |
-| `go-web/` | backend-dev, architect, security, qa-engineer, devops | malgngo-core를 쓰지 않는 기존 Go 웹 저장소의 규칙 정본(GO-* 규칙 ID·강제 표시·서비스형/장비형 태그). 워크스페이스에 malgngo-core가 있을 때만 쓰고, 진입은 `skills/domain-go-new-repo`(게이트·트랙 판정). malgngo-core 프로젝트는 코어 가이드가 정본이라 이 폴더를 쓰지 않는다 |
+| `go-web/` | backend-dev, architect, security, qa-engineer, devops | malgngo-core를 쓰지 않는 기존 Go 웹 저장소의 규칙 정본(GO-* 규칙 ID·강제 표시·서비스형/장비형 태그). 워크스페이스에 malgngo-core가 있을 때만 쓰고, 진입은 `skills/domain-go-new-repo`(게이트·트랙 판정). malgngo-core 프로젝트는 코어 가이드가 정본이라 이 폴더를 쓰지 않는다(두 트랙 공통 규율 GO-WF-03·04·GO-TST-15 규칙 문장만 예외 — `core-track.md`가 가리킨다) |
 | `frontend/` | frontend-dev | vue-zero 패턴, Bootstrap 5 |
 | `quality/` | qa-engineer | 테스트 설계, Vitest 패턴 |
 | `review/` | reviewer | 발산형 페르소나 배경, 다차수 검증 심화 패턴 |
