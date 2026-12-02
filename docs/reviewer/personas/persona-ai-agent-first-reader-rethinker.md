@@ -37,3 +37,4 @@ reviewer-persona-panel-standard §5의 "구조적 제언 (Rethink)" 표(현재 �
 - 2026-11-27 / target_id `go-ai-first-docs-20261127`(위임 표기 `go-ai-first-docs`) / 3차(풀패널, 재사용) / `docs/reviewer/review-go-ai-first-docs-r3-20261127.md` — 09 §4 이관 설계 실행 가능성·스킬 크기 실측 추정, ID 대조 스크립트·골든 검증·스킬 묶음 제언.
 - 2026-11-27 / target_id `go-ai-first-docs-20261127` / 4차(풀패널, 재사용 — 대상: 이관 결과물 knowledge/go-web·domain-go-* 스킬) / `docs/reviewer/review-go-skills-20261127.md` — 트리거 description·Read 지시·단독 행동 가능성, 에이전트 MD 연결 필요성, 대상 저장소 CLAUDE.md 트리거·표기 2축 분리 제언.
 - 2026-11-27 / target_id `go-ai-first-docs-20261127` / 5차(풀패널, 재사용 — 대상: 이관물 수정 커밋 770fa9e) / `docs/reviewer/review-go-skills-r2-20261127.md` — description 5종 실측(224~277자)·주체 누락, 에이전트 MD 트리거 범위(go.mod) 과대, 트리거 이중화 상시비용 Rethink.
+- 2026-12-02 / target_id `go-skill-core-router-20261202` / 1차(최초, Sensitive 풀패널, 재사용) / 응답 본문으로 반환(보고서 파일 미작성) — 라우터 description이 게이트를 호출 조건으로 뒤집는 문제, 게이트 앵커를 '../' 상대경로 대신 프로젝트 자신의 연결 선언·워크스페이스 루트로 잡는 대안 Rethink.

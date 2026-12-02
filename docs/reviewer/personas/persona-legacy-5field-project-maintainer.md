@@ -28,3 +28,6 @@
 
 ## 6. 출력포맷 (Output Format)
 표: | 시나리오 | 실제로 깨지는가(코드 근거) | 안내 존재 여부(파일:줄) | 심각도 | 권고 |
+
+## 적용 이력 (Application Log)
+- 2026-12-02 / target_id `go-skill-core-router-20261202` / 1차(최초, Sensitive 풀패널) / 응답 본문으로 반환(보고서 파일 미작성) — 역할개념 수준 재사용(대상: 기존 Go 저장소 트랙). legacy-index와 옛 SKILL.md 전체 diff(끝까지)로 체크리스트 무손실 확인, 코어 게이트가 기존 저장소 워크트리 작업을 막는 회귀 재현(millewall), 검사기 후보 목록 삭제 후 route-api:17 '등록 헬퍼' 포인터 잔존.

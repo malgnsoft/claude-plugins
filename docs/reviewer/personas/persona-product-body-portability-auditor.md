@@ -77,3 +77,4 @@
 
 - 2026-10-08 / target_id `worktree-means-limit-20261008` / 1차(최초, Standard 약식) / docs/reviewer/review-worktree-means-limit-2026-10-08.md — 역할개념 수준 재사용. 추가 라인 전수를 8자리 hex·날짜 패턴으로 grep → 0건. `new-project.mjs:47` 날짜 도장 제거·이유 문장 유지 확인(PASS).
 - 2026-10-12 / target_id `pm-block-candA-sensitive-signal-20261012` / 1차(최초, Sensitive 풀패널) / docs/reviewer/review-pm-block-candA-sensitive-signal-2026-10-12.md — 역할개념 수준 재사용. 추가 문장(+297B) 날짜·hex·ULID·이력 표현 grep 0건(PASS). '판정표'가 같은 블록 :3의 Skill 지목에 기대는 지시어임을 확인(오해 소지 낮음).
+- 2026-12-02 / target_id `go-skill-core-router-20261202` / 1차(최초, Sensitive 풀패널) / 응답 본문으로 반환(보고서 파일 미작성) — 역할개념 수준 재사용. 추가 라인 식별자·날짜·이력·코어 단계 라벨·버전 grep 0건, 이유 현재형 확인(PASS). 상시비용 실측: 에이전트 5개 −1 B, Go description 2,387→2,066 B.
