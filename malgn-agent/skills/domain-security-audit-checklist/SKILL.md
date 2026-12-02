@@ -119,7 +119,7 @@ module.exports = {
 **구현 규칙**:
 - [ ] 모든 네트워크 통신은 HTTPS(TLS 1.2 이상) 사용 필수
 - [ ] 데이터베이스 연결도 암호화 (예: `postgresql://user:pass@host/db?sslmode=require`)
-- [ ] 비밀번호는 느린 해시(argon2id·bcrypt·scrypt)로 해싱 (평문 저장 금지). Go 저장소는 Skill `domain-go-route-api`의 GO-SEC-22가 우선한다(서비스형은 bcrypt가 검사기에 걸린다)
+- [ ] 비밀번호는 느린 해시(argon2id·bcrypt·scrypt)로 해싱 (평문 저장 금지). Go 웹 저장소(malgngo-core 프로젝트)는 비밀번호 처리를 코어 가이드의 인증 주제에서 확인한다(Skill `domain-go-new-repo`)
 - [ ] API 토큰/키는 환경변수 또는 비밀 관리 서비스에서 관리
 - [ ] 민감 필드(SSN, 신용카드, 비밀번호)는 필드 레벨 암호화
 - [ ] 로그에서 민감 데이터는 마스킹 (토큰, 비밀번호 노출 금지)

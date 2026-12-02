@@ -92,7 +92,7 @@ model: sonnet
 ### 필수 (작업 전 항상 참조)
 - **Skill `domain-software-test-design-techniques`** — 테스트 설계 기법, Vitest 패턴, Mock/Stub, 테스트 보고서 형식
 - **`${CLAUDE_PLUGIN_ROOT}/knowledge/quality/e2e-testing-guide.md`** — E2E 스캐폴드, 인증 재활용, Playwright 패턴
-- **[Go 웹 저장소(go.mod 있음·신규 생성)면 — 기존 저장소의 기능 추가·수정 포함]** 작업 전에 Skill `domain-go-new-repo`를 호출한다 — Go 웹 표준 색인(읽을 knowledge와 작업별 `domain-go-*`로 안내)
+- **[Go 웹 저장소면 — 신규 생성, 기존 저장소의 기능 추가·수정 포함]** 작업 전에 Skill `domain-go-new-repo`를 호출한다 — 코어 게이트 후 코어 가이드·작업 규율로 안내
 
 ### 참고 (상황별 확인)
 - **[상황: 테스트 설계·결함 조사 착수 전/후 학습 루프를 돌릴 때]** Skill `learning-loop-patterns` — 작업 전 이력 확인→작업 중 결정 기록→작업 후 교훈 자산화 3단계 체크리스트와 구체 예시(malgnai-hub 기록 규칙 자체는 `common-learning-loop-knowledge-management` 참조)

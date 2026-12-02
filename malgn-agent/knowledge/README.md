@@ -14,7 +14,6 @@
 | `design/` | ux-designer, visual-designer, security(마스킹 기준만) | UX 설계, HTML 브랜드 스타일가이드, 퍼블리싱 스타일가이드 템플릿, 화면 개인정보 마스킹 기준 |
 | `architecture/` | architect | 시스템 설계 패턴, API 설계 |
 | `backend/` | backend-dev | Hono/D1 구현 패턴, DAO |
-| `go-web/` | backend-dev, architect, security, qa-engineer, devops | 맑은소프트 AI-first Go 웹개발 표준 규칙 정본(GO-* 규칙 ID·강제 표시·서비스형/장비형 태그). 진입은 `skills/domain-go-new-repo`(색인) 등 `domain-go-*` 스킬 5종 |
 | `frontend/` | frontend-dev | vue-zero 패턴, Bootstrap 5 |
 | `quality/` | qa-engineer | 테스트 설계, Vitest 패턴 |
 | `review/` | reviewer | 발산형 페르소나 배경, 다차수 검증 심화 패턴 |
@@ -79,17 +78,6 @@
 
 ### backend/
 - `search-strategy-vector-vs-fulltext.md` — 벡터 검색 vs Full-text 검색 선택 기준(한글/다국어 쿼리 시 임베딩 모델 언어지원 전제조건, 하이브리드 지향, 데이터규모별 인덱스 재평가), kb-draft 375건 POC 실측 근거
-
-### go-web/
-(맑은소프트 AI-first Go 웹개발 표준의 규칙 정본. 체크리스트·트리거는 스킬이 맡는다 — 색인 `skills/domain-go-new-repo`, 작업별 `skills/domain-go-route-api`·`domain-go-schema-change`·`domain-go-gates`·`domain-go-ops`)
-- `principles.md` — 표기(강제/규율/제안·미결·외부 표지, `[공통]/[서비스]/[장비]` 태그), 채택된 기본 결정, 미결 표, AIF-01~09 원칙, malgn-go 현재 공백·검사기 후보
-- `structure.md` — GO-ST: 디렉터리·명칭, handler→service→저장소 3단, DB 연결 소유(R-DB-DRIVER), 의존 허용 목록, 크기·복잡도, 조립·버전 고정
-- `db-migrations.md` — GO-DB: sqlc + pgx(확정)·장비형 database/sql, 쓰기 관문·Tx 안 외부 호출 금지, malgn-go 모드별 테넌트 격리, SQLite 연결 규칙, 마이그레이션 러너·동결
-- `api-contract.md` — GO-API: 정책 필수 라우트 등록, OpenAPI↔라우트 양방향 대조, 에러 봉투, 입력 검증 4단계, ETag/If-Match, Nuxt 계약 동기화
-- `security.md` — GO-SEC: 전역 게이트·공개 경로 집합, 세션·CSRF·보안 헤더·CORS·MFA, 권한·IDOR, 외부 호출·시크릿, 프록시 헤더, 감사 로그, 로그인 잠금·비밀번호 해시
-- `testing-gates.md` — GO-TST: 실DB·fake, 매트릭스, 검사기 자기시험, 래칫·예외 절차, 단일 게이트·결과 메타, 실기 증빙, 구조 커버리지
-- `ops.md` — GO-OPS: 타임아웃 관계, 종료 순서, 멱등·lease 큐, 속도 제한, 헬스·설정 검증, slog 로그, 배포·릴리스·백업
-- `ai-workflow.md` — GO-WF: 슬라이스·완료 조건, 리뷰 라운드, 워크트리·병렬, CLAUDE.md 문서 예산, 문서 비대화 방지, 드리프트 대조
 
 ### frontend/
 - `vue-zero-patterns.md` — (규칙 정본은 `architecture/vue-zero-architecture.md`, 이 문서는 패턴 상세만) Options API 컴포넌트 예시, API 연동, Bootstrap 5, 모달, 접근성, 범용 UX 교훈, malgnuniv/malgnsales/malgnhrd 실전 패턴 (`agents/frontend-dev.md` 실참조)

@@ -92,7 +92,7 @@ model: sonnet
 ### 필수 (작업 전 항상 참조)
 - **Skill `domain-devops-deployment-patterns`** — Docker/docker-compose 패턴 + Cloudflare Workers/D1 운영 방법론 (배포 함정·스키마 전략·헬스체크·롤백)
 - **Skill `domain-pre-deployment-verification-gate`** — 배포 착수 전 로컬 검증 게이트 3가지
-- **[Go 웹 저장소(go.mod 있음·신규 생성)면 — 기존 저장소의 기능 추가·수정 포함]** 작업 전에 Skill `domain-go-new-repo`를 호출한다 — Go 웹 표준 색인(읽을 knowledge와 작업별 `domain-go-*`로 안내)
+- **[Go 웹 저장소면 — 신규 생성, 기존 저장소의 기능 추가·수정 포함]** 작업 전에 Skill `domain-go-new-repo`를 호출한다 — 코어 게이트 후 코어 가이드·작업 규율로 안내
 
 ### 참고 (상황별 확인)
 - `${CLAUDE_PLUGIN_ROOT}/knowledge/devops/docker-cloudflare-guide.md` — 12-Factor App, CI/CD, 환경별 설정
