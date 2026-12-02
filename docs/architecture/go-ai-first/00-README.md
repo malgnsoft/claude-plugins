@@ -1,6 +1,6 @@
 # 맑은소프트 AI-first Go 웹개발 표준
 
-> **정본 위치.** Go 웹개발 규칙의 정본은 malgngo-core의 코어 가이드(`malgngo-core/docs/guide/`)와 검사기다. 배포되는 플러그인에는 진입 게이트와 코어 가이드 밖의 작업·배포 규율만 `malgn-agent/skills/domain-go-new-repo/`에 있다(`knowledge/go-web/`과 작업별 `domain-go-*` 스킬은 코어 전용 개편으로 없앴다). 이 문서 세트는 설계 근거 자료(저장소별 사실·사고 사례·검증 이력)이며, 아래 GO-* 규칙 ID는 근거 기록으로만 남는다.
+> **정본 위치.** Go 웹개발 규칙의 정본은 malgngo-core의 코어 가이드(`malgngo-core/docs/guide/`)와 검사기다. 배포되는 플러그인(malgn-agent)은 회사 공통이라 Go 관련 스킬·knowledge를 두지 않는다 — 진입 게이트와 작업·배포 규율은 사용자 개인 스킬(`~/.claude/skills/domain-go-new-repo`)로 옮겼다(`knowledge/go-web/`과 작업별 `domain-go-*` 스킬은 그 전에 코어 전용 개편으로 없앴다). 이 문서 세트는 설계 근거 자료(저장소별 사실·사고 사례·검증 이력)이며, 아래 GO-* 규칙 ID는 근거 기록으로만 남는다.
 
 ## 목적
 이 표준은 AI가 개발·테스트·유지보수하기 쉬운 Go 저장소의 구조와 절차를 정한다. 보안과 안정성은 따로 챙기지 않아도 확보되는 기본값으로 둔다.
