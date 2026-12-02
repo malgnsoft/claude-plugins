@@ -1,0 +1,5 @@
+// package github.com/hopegiver/malgngo-core/sqlcstd
+func For(engine string) (std string, ok bool)
+var MySQL string
+var PG string
+var SQLite string

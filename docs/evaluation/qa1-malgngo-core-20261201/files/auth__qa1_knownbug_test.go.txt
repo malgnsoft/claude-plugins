@@ -1,0 +1,27 @@
+//go:build knownbug
+
+package auth_test
+
+import (
+	"context"
+	"testing"
+	"time"
+
+	"github.com/hopegiver/malgngo-core/auth"
+	"github.com/hopegiver/malgngo-core/clock"
+	"github.com/hopegiver/malgngo-core/dbx/dbxtest"
+)
+
+// KNOWN-BUG QA1-26: last_seen 갱신이 1분 초과 때만이라 Idle<=1분이면 활동 중인 세션도 만료된다.
+func TestKnownBugQA126_ShortIdleExpiresActiveSession(t *testing.T) {
+	ctx := context.Background()
+	clk := clock.NewFake(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
+	m := mgr(t, dbxtest.Engine(t, nil).Core(), clk, auth.Config{Idle: 30 * time.Second, Max: time.Hour})
+	id, _ := m.Issue(ctx, "u")
+	for i := 0; i < 6; i++ {
+		clk.Advance(10 * time.Second)
+		if _, ok, err := m.Resolve(ctx, id); err != nil || !ok {
+			t.Fatalf("활동 중인 세션이 %d초에 끊김(Idle=30s, 10초 간격): ok=%v err=%v", (i+1)*10, ok, err)
+		}
+	}
+}

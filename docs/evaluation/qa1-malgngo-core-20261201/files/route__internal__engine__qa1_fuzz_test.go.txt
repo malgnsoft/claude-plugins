@@ -1,0 +1,216 @@
+package engine_test
+
+// QA-1 퍼징: 요청 본문·쿼리·경로 해석. 실행: go test -run '^$' -fuzz '^FuzzRequestBody$' -fuzztime 3m ./route/internal/engine
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"strings"
+	"testing"
+	"time"
+	"unicode/utf8"
+
+	"github.com/hopegiver/malgngo-core/auth"
+	"github.com/hopegiver/malgngo-core/route"
+	"github.com/hopegiver/malgngo-core/route/me"
+	"github.com/hopegiver/malgngo-core/route/routetest"
+)
+
+type fzItem struct {
+	K string `json:"k" validate:"required,max=5"`
+	V *int   `json:"v" validate:"min=1"`
+}
+type fzObj struct {
+	X int `json:"x" validate:"min=1"`
+}
+type fzReq struct {
+	S string         `json:"s" validate:"min=1,max=20"`
+	N int            `json:"n" validate:"min=1,max=100"`
+	U uint8          `json:"u" validate:"max=200"`
+	F float64        `json:"f" validate:"min=0,max=1000"`
+	P *int           `json:"p" validate:"required,min=5"`
+	T time.Time      `json:"t"`
+	L []string       `json:"l" validate:"max=3"`
+	M map[string]int `json:"m" validate:"max=3"`
+	O fzObj          `json:"o"`
+	E string         `json:"e" validate:"oneof=a b c"`
+	Q []fzItem       `json:"q" validate:"max=3"`
+}
+type fzQ struct {
+	ID int64   `path:"id"`
+	A  int     `query:"a" validate:"min=1,max=50"`
+	B  *string `query:"b" validate:"max=8"`
+	D  float64 `query:"d" validate:"min=0,max=10"`
+	E  string  `query:"e" validate:"oneof=x y"`
+	U  uint16  `query:"u"`
+}
+type fzOut struct {
+	OK bool      `json:"ok"`
+	At time.Time `json:"at"`
+}
+
+var (
+	fzHandler http.Handler
+	fzGot     *fzReq
+	fzQGot    *fzQ
+)
+
+func fzSetup(t testing.TB) http.Handler {
+	if fzHandler != nil {
+		return fzHandler
+	}
+	reg := newReg()
+	r := me.NewRouter(reg)
+	r.POST("/fz", func(ctx context.Context, s me.Session, in fzReq) (fzOut, error) {
+		fzGot = &in
+		return fzOut{OK: true}, nil
+	}, route.MaxBody(4096))
+	r.GET("/fq/{id}", func(ctx context.Context, s me.Session, in fzQ) (fzOut, error) {
+		fzQGot = &in
+		return fzOut{OK: true}, nil
+	})
+	h := routetest.Handler(t, reg)
+	fzHandler = http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		h.ServeHTTP(w, req.WithContext(auth.WithSession(req.Context(), auth.Session{UserID: "42", Kind: auth.KindUser})))
+	})
+	return fzHandler
+}
+
+func fzHasDupKey(b []byte) bool {
+	dec := json.NewDecoder(bytes.NewReader(b))
+	var walk func() (bool, bool)
+	walk = func() (dup, bad bool) {
+		tok, err := dec.Token()
+		if err != nil {
+			return false, true
+		}
+		d, ok := tok.(json.Delim)
+		if !ok {
+			return false, false
+		}
+		seen := map[string]bool{}
+		for dec.More() {
+			if d == '{' {
+				kt, err := dec.Token()
+				if err != nil {
+					return false, true
+				}
+				k := kt.(string)
+				if seen[k] {
+					return true, false
+				}
+				seen[k] = true
+			}
+			if dup, bad := walk(); dup || bad {
+				return dup, bad
+			}
+		}
+		_, err = dec.Token()
+		return false, err != nil
+	}
+	dup, _ := walk()
+	return dup
+}
+
+func FuzzRequestBody(f *testing.F) {
+	for _, s := range []string{
+		`{"s":"a","n":1,"p":5,"e":"a","o":{"x":1}}`, `{}`, ``, `null`, `[]`, `{"S":"a"}`, `{"s":"a","s":"b"}`, "\xef\xbb\xbf{}",
+		`{"n":1e2}`, `{"n":9223372036854775808}`, `{"f":1e999}`, `{"u":256}`, `{"s":"\ud800"}`, `{"s":"a\u0000b"}`, `{"t":"2026-01-01T00:00:00Z"}`,
+		`{"q":[{"k":"a","v":1},null]}`, `{"m":{"a":1,"a":2}}`, strings.Repeat(`[`, 40) + strings.Repeat(`]`, 40), `{"o":{"x":0}}`, `{"unknown":1}`, `{"n":-0}`, `{"p":null}`,
+	} {
+		f.Add([]byte(s), "application/json")
+	}
+	f.Add([]byte(`{}`), "application/json; charset=utf-8")
+	f.Add([]byte(`{}`), "application/jsonx")
+	f.Fuzz(func(t *testing.T, body []byte, ct string) {
+		h := fzSetup(t)
+		req := httptest.NewRequest("POST", "/api/v1/me/fz", bytes.NewReader(body))
+		if !strings.ContainsAny(ct, "\r\n\x00") {
+			req.Header.Set("Content-Type", ct)
+		}
+		fzGot = nil
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, req)
+		switch w.Code {
+		case 201, 400, 413, 415:
+		default:
+			t.Fatalf("상태 %d body=%q %s", w.Code, body, w.Body)
+		}
+		if w.Code >= 400 {
+			var e struct{ Code, Message string }
+			if err := json.Unmarshal(w.Body.Bytes(), &e); err != nil || e.Code == "" || e.Message == "" || !utf8.Valid(w.Body.Bytes()) {
+				t.Fatalf("봉투: %q", w.Body)
+			}
+			return
+		}
+		in := fzGot
+		if in == nil {
+			t.Fatal("201 인데 핸들러 미호출")
+		}
+		// 알려진 결함 QA1-02(유니코드 공백 본문)는 JSON 공백만 잘라 비교해 제외한다.
+		if trim := bytes.Trim(body, " \t\r\n"); len(trim) > 0 && len(bytes.TrimSpace(body)) > 0 {
+			if !json.Valid(body) || fzHasDupKey(body) {
+				t.Fatalf("깨진 JSON·중복 키가 수락됨: %q", body)
+			}
+			if trim[0] != '{' && string(trim) != "null" {
+				t.Fatalf("객체가 아닌 최상위 수락: %q", body)
+			}
+		}
+		if n := utf8.RuneCountInString(in.S); n < 1 || n > 20 || in.N < 1 || in.N > 100 || in.U > 200 || !(in.F >= 0 && in.F <= 1000) || in.P == nil || *in.P < 5 ||
+			len(in.L) > 3 || len(in.M) > 3 || len(in.Q) > 3 || (in.E != "a" && in.E != "b" && in.E != "c") || in.O.X < 1 {
+			t.Fatalf("검증 위반이 통과: %+v body=%q", in, body)
+		}
+		for _, it := range in.Q {
+			if it.K == "" || utf8.RuneCountInString(it.K) > 5 || (it.V != nil && *it.V < 1) {
+				t.Fatalf("원소 검증 위반: %+v", it)
+			}
+		}
+	})
+}
+
+func FuzzQueryAndPath(f *testing.F) {
+	for _, s := range []string{"1", "abc", "-1", "0", "9223372036854775807", "9223372036854775808", "+5", "007", "1e3", ""} {
+		f.Add(s, "a=1&b=x&d=1.5&e=x&u=1")
+	}
+	f.Add("1", "a=1&a=2")
+	f.Add("1", "a=%zz&b=%ff")
+	f.Add("1", "a=1;b=2")
+	f.Add("1", "b="+strings.Repeat("é", 9))
+	f.Fuzz(func(t *testing.T, pathID, rawQuery string) {
+		if strings.Contains(strings.ToLower(rawQuery), "nan") { // 알려진 결함 QA1-01
+			return
+		}
+		if strings.ContainsAny(pathID, "/?#% \r\n\x00") || strings.ContainsAny(rawQuery, "\r\n\x00 #") {
+			return
+		}
+		h := fzSetup(t)
+		u := "/api/v1/me/fq/" + pathID + "?" + rawQuery
+		req, err := http.NewRequest("GET", "http://x"+u, nil)
+		if err != nil {
+			return
+		}
+		req.RequestURI = u
+		fzQGot = nil
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, req)
+		switch w.Code {
+		case 200, 400, 404, 307, 301:
+		default:
+			t.Fatalf("상태 %d (%q ?%q) %s", w.Code, pathID, rawQuery, w.Body)
+		}
+		if w.Code != 200 {
+			return
+		}
+		in := fzQGot
+		if in == nil || in.A < 1 || in.A > 50 || (in.B != nil && utf8.RuneCountInString(*in.B) > 8) || !(in.D >= 0 && in.D <= 10) || (in.E != "x" && in.E != "y") {
+			t.Fatalf("검증 위반 통과: %+v (%q)", in, rawQuery)
+		}
+		if q, _ := url.ParseQuery(rawQuery); len(q["a"]) > 1 || len(q["d"]) > 1 {
+			t.Fatalf("중복 파라미터 수락: %q", rawQuery)
+		}
+	})
+}

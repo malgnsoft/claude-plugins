@@ -1,0 +1,13 @@
+// package github.com/hopegiver/malgngo-core/dbx/dbxtest
+const DefaultEngines = "pg,sqlite"
+const EnginesEnv = "MALGNGO_TEST_ENGINES"
+func DSN() string
+func Engine(t testing.TB, appFS fs.FS) spi.Engine
+func EngineOf[Q any](db *dbx.DB[Q]) spi.Engine
+func Engines() ([]string, error)
+func Main(m *testing.M, need ...string) int
+func NewPG[X, Q any](t testing.TB, appFS fs.FS, newQ func(X) Q) *dbx.DB[Q]
+func NewUnmigrated(t testing.TB) spi.Engine
+func New[X, Q any](t testing.TB, appFS fs.FS, newQ func(X) Q) *dbx.DB[Q]
+func Schema(t testing.TB) string
+func Selected(t testing.TB, engine string) bool

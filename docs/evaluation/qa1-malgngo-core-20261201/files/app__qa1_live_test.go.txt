@@ -1,0 +1,216 @@
+package app_test
+
+// QA-1 실서버 하네스: 운영과 같은 조립(assemble.Build)을 실제 TCP 수신기로 띄운다.
+// 앱 풀 연결에만 고유한 application_name 을 붙여, 장애 주입은 그 이름의 백엔드만 끊는다.
+
+import (
+	"bufio"
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"net/url"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/hopegiver/malgngo-core/app/internal/assemble"
+	"github.com/hopegiver/malgngo-core/app/internal/fixture/migrations"
+	"github.com/hopegiver/malgngo-core/app/internal/qafixture"
+	"github.com/hopegiver/malgngo-core/applog"
+	"github.com/hopegiver/malgngo-core/auth"
+	"github.com/hopegiver/malgngo-core/clock"
+	"github.com/hopegiver/malgngo-core/config"
+	"github.com/hopegiver/malgngo-core/dbx"
+	"github.com/hopegiver/malgngo-core/dbx/dbxtest"
+	"github.com/hopegiver/malgngo-core/dbx/pg"
+	"github.com/hopegiver/malgngo-core/dbx/spi"
+	"github.com/hopegiver/malgngo-core/migrate"
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+// dsnHook 은 시험이 앱 풀의 접속 문자열을 바꾸는 자리다(정지 프록시를 끼운다). 시험은 병렬로 돌지 않는다.
+var dsnHook func(*url.URL)
+
+type faultDB struct {
+	appName string
+	admin   *pgxpool.Pool
+}
+
+// 스키마 이름은 dbxtest 와 같은 형식(t_<초16진>_<난수>)이라 강제 종료로 남아도 다음 시험의 청소가 지운다.
+func newFaultDB(t testing.TB, maxConns int32, stmt time.Duration) (*dbx.DB[*qafixture.Q], *faultDB) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	admin, err := pgxpool.New(ctx, dbxtest.DSN())
+	if err != nil {
+		t.Fatalf("테스트 DB 접속 실패: %v", err)
+	}
+	b := make([]byte, 3)
+	_, _ = rand.Read(b)
+	schema := fmt.Sprintf("t_%08x_%s", time.Now().Unix(), hex.EncodeToString(b))
+	if _, err := admin.Exec(ctx, "CREATE SCHEMA "+schema); err != nil {
+		t.Fatalf("스키마 생성 실패: %v", err)
+	}
+	fd := &faultDB{appName: "qa1_" + schema, admin: admin}
+	u, err := url.Parse(dbxtest.DSN())
+	if err != nil {
+		t.Fatal(err)
+	}
+	q := u.Query()
+	q.Set("application_name", fd.appName)
+	u.RawQuery = q.Encode()
+	if dsnHook != nil {
+		dsnHook(u)
+	}
+	db, err := pg.Open(ctx, u.String(), pg.Options{MaxConns: maxConns, SearchPath: schema, StatementTimeout: stmt}, qafixture.NewQ)
+	if err != nil {
+		t.Fatalf("격리 DB 생성 실패: %v", err)
+	}
+	eng := dbxtest.EngineOf(db)
+	t.Cleanup(func() {
+		eng.Close()
+		_, _ = admin.Exec(context.Background(), "DROP SCHEMA "+schema+" CASCADE")
+		admin.Close()
+	})
+	if _, err := migrate.Up(ctx, eng, migrate.CoreLine, migrate.Core(eng)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := migrate.Up(ctx, eng, migrate.AppLine, migrations.FS); err != nil {
+		t.Fatal(err)
+	}
+	return db, fd
+}
+
+// kill 은 자기 application_name 의 백엔드만 끊는다.
+func (f *faultDB) kill(t testing.TB) (n int) {
+	t.Helper()
+	if err := f.admin.QueryRow(context.Background(),
+		`SELECT count(pg_terminate_backend(pid)) FROM pg_stat_activity WHERE application_name = $1 AND pid <> pg_backend_pid()`, f.appName).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	return n
+}
+
+func (f *faultDB) conns(t testing.TB) (total int) {
+	t.Helper()
+	if err := f.admin.QueryRow(context.Background(), `SELECT count(*) FROM pg_stat_activity WHERE application_name = $1`, f.appName).Scan(&total); err != nil {
+		t.Fatal(err)
+	}
+	return
+}
+
+type live struct {
+	fault  *faultDB
+	addr   string
+	mgr    *auth.Manager
+	logs   *syncBuf
+	clk    clock.Clock
+	cancel context.CancelFunc
+	done   chan error
+	eng    spi.Engine
+}
+
+func (l *live) logString() string {
+	l.logs.mu.Lock()
+	defer l.logs.mu.Unlock()
+	return l.logs.b.String()
+}
+
+func (l *live) cookie(t testing.TB, uid string) *http.Cookie {
+	t.Helper()
+	id, err := l.mgr.Issue(context.Background(), uid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return l.mgr.Cookie(id)
+}
+
+func startLive(t *testing.T, clk clock.Clock, tweak func(*config.Server)) *live {
+	t.Helper()
+	if clk == nil {
+		clk = clock.System
+	}
+	cfg := config.ServerDefaults()
+	cfg.Env, cfg.CookieSecure, cfg.DBMaxConns = "test", false, 4
+	if tweak != nil {
+		tweak(&cfg)
+	}
+	db, fault := newFaultDB(t, int32(cfg.DBMaxConns), cfg.DBStatementTimeout)
+	logs := &syncBuf{}
+	parts, err := assemble.Build(assemble.Input[*qafixture.Q, qafixture.Deps]{
+		Meta: assemble.Meta{Name: "qa", Version: "0", Migrations: migrations.FS, MinCompatible: 1, UserID: auth.IDInt64},
+		Cfg:  cfg, Logger: applog.New(logs), Clock: clk, DB: db, NewDeps: qafixture.NewDeps, Register: qafixture.Register})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	l := &live{fault: fault, addr: ln.Addr().String(), mgr: parts.Auth, logs: logs, clk: clk, cancel: cancel, done: make(chan error, 1), eng: parts.Engine}
+	go func() { l.done <- parts.Server.Serve(ctx, ln) }()
+	t.Cleanup(func() {
+		cancel()
+		select {
+		case <-l.done:
+		case <-time.After(20 * time.Second):
+			t.Error("서버가 20초 안에 종료되지 않음")
+		}
+	})
+	return l
+}
+
+var noRedirect = &http.Client{Timeout: 15 * time.Second, Transport: &http.Transport{DisableKeepAlives: true},
+	CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+
+func get(t testing.TB, l *live, method, path, body string, hdr map[string]string, ck *http.Cookie) (*http.Response, string) {
+	t.Helper()
+	req, err := http.NewRequest(method, "http://"+l.addr+path, strings.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if body != "" {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	for k, v := range hdr {
+		req.Header.Set(k, v)
+	}
+	if ck != nil {
+		req.AddCookie(ck)
+	}
+	resp, err := noRedirect.Do(req)
+	if err != nil {
+		t.Errorf("%s %s: %v", method, path, err)
+		return &http.Response{Header: http.Header{}}, ""
+	}
+	defer resp.Body.Close()
+	b, _ := io.ReadAll(resp.Body)
+	return resp, string(b)
+}
+
+// raw 는 원시 TCP 로 payload 를 보내고 연결이 닫히거나 wait 가 지날 때까지의 응답을 돌려준다.
+func raw(t testing.TB, addr, payload string, wait time.Duration) string {
+	t.Helper()
+	c, err := net.Dial("tcp", addr)
+	if err != nil {
+		t.Error(err)
+		return ""
+	}
+	defer c.Close()
+	_ = c.SetDeadline(time.Now().Add(wait))
+	if _, err := io.WriteString(c, payload); err != nil {
+		return "WRITE-ERR: " + err.Error()
+	}
+	b, _ := io.ReadAll(bufio.NewReader(c))
+	return string(b)
+}
+
+func statusLine(resp string) string {
+	line, _, _ := strings.Cut(resp, "\r\n")
+	return line
+}

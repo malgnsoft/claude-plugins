@@ -1,0 +1,6 @@
+// package github.com/hopegiver/malgngo-core/dbx/mysql
+func DSN(conn string) (string, error)
+func Normalize(err error) error
+func Open[X, Q any](ctx context.Context, conn string, o Options, newQ func(X) Q) (*dbx.DB[Q], error)
+type DBTX = stdsql.DBTX
+type Options struct { MaxConns int; ReadConns int; StatementTimeout time.Duration; InterpolateParams bool }

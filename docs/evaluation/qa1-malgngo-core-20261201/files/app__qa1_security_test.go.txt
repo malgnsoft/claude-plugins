@@ -1,0 +1,466 @@
+package app_test
+
+import (
+	"context"
+	"fmt"
+	"net"
+	"net/http"
+	"runtime"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/hopegiver/malgngo-core/auth"
+	"github.com/hopegiver/malgngo-core/clock"
+	"github.com/hopegiver/malgngo-core/config"
+)
+
+// T4: 핸들러에 닿는 모든 경로·상태 코드에 보안 헤더와 상관 ID 가 붙고 에러는 JSON 봉투다(CSRF 403 의 형식은 QA1-15).
+func TestQA1_SecurityHeadersEveryPath(t *testing.T) {
+	l := startLive(t, nil, func(c *config.Server) { c.MaxBodyBytes = 200 })
+	ck := l.cookie(t, "7")
+	big := `{"s":"` + strings.Repeat("x", 300) + `"}`
+	for _, c := range []struct {
+		method, path, body string
+		hdr                map[string]string
+		cookie             bool
+		want               int
+	}{
+		{"GET", "/api/v1/me/qa/whoami", "", nil, true, 200}, {"HEAD", "/api/v1/me/qa/whoami", "", nil, true, 200},
+		{"GET", "/api/v1/me/qa/whoami", "", nil, false, 401}, {"GET", "/api/v1/me/nope", "", nil, true, 404}, {"GET", "/", "", nil, false, 404},
+		{"PATCH", "/api/v1/me/qa/whoami", "", nil, true, 405}, {"OPTIONS", "/api/v1/me/qa/whoami", "", nil, true, 405},
+		{"POST", "/api/v1/me/qa/echo", big, nil, true, 413}, {"POST", "/api/v1/me/qa/echo", `{"s":"x"}`, map[string]string{"Content-Type": "text/plain"}, true, 415},
+		{"POST", "/api/v1/me/qa/echo", `{"s":`, nil, true, 400}, {"POST", "/api/v1/me/qa/echo", `{"s":"x"}`, map[string]string{"Sec-Fetch-Site": "cross-site"}, true, 403},
+		{"GET", "/api/v1/me/qa/panic", "", nil, true, 500}, {"GET", "/api/v1/me/qa/err/plain", "", nil, true, 500},
+		{"GET", "/healthz", "", nil, false, 200}, {"GET", "/readyz", "", nil, false, 200}, {"POST", "/healthz", "", nil, false, 404},
+		{"GET", "/api/v1/public/qapub/ping", "", nil, false, 200}, {"GET", "/api/v1//public/qapub/ping", "", nil, false, 307},
+	} {
+		var cookie *http.Cookie
+		if c.cookie {
+			cookie = ck
+		}
+		resp, b := get(t, l, c.method, c.path, c.body, c.hdr, cookie)
+		if resp.StatusCode != c.want {
+			t.Errorf("%s %s: %d (기대 %d) %.100s", c.method, c.path, resp.StatusCode, c.want, b)
+		}
+		for _, h := range []string{"X-Content-Type-Options", "X-Frame-Options", "Strict-Transport-Security", "Content-Security-Policy", "Referrer-Policy", "X-Request-ID"} {
+			if resp.Header.Get(h) == "" {
+				t.Errorf("%s %s(%d): %s 없음", c.method, c.path, resp.StatusCode, h)
+			}
+		}
+		if c.want >= 400 && c.want != 403 && !strings.HasPrefix(resp.Header.Get("Content-Type"), "application/json") {
+			t.Errorf("%s %s(%d): 봉투 아님 %q", c.method, c.path, c.want, resp.Header.Get("Content-Type"))
+		}
+	}
+}
+
+// T4: CSRF 출처 조합 행렬(스킴 불일치는 QA1-22).
+func TestQA1_CSRFMatrix(t *testing.T) {
+	l := startLive(t, nil, nil)
+	ck := l.cookie(t, "7")
+	cases := []struct {
+		hdr map[string]string
+		ok  bool
+	}{
+		{nil, true}, {map[string]string{"Sec-Fetch-Site": "same-origin"}, true}, {map[string]string{"Sec-Fetch-Site": "none"}, true},
+		{map[string]string{"Sec-Fetch-Site": "same-site"}, false}, {map[string]string{"Sec-Fetch-Site": "cross-site"}, false},
+		{map[string]string{"Sec-Fetch-Site": "Cross-Site"}, false}, {map[string]string{"Sec-Fetch-Site": "weird"}, false}, {map[string]string{"Sec-Fetch-Site": ""}, true},
+		{map[string]string{"Origin": "http://" + l.addr}, true}, {map[string]string{"Origin": "http://evil.example"}, false}, {map[string]string{"Origin": "null"}, false},
+		{map[string]string{"Origin": "http://127.0.0.1:1"}, false}, {map[string]string{"Origin": "http://" + l.addr, "Sec-Fetch-Site": "cross-site"}, false},
+		{map[string]string{"Origin": "http://evil.example", "Sec-Fetch-Site": "same-origin"}, true},
+		{map[string]string{"X-HTTP-Method-Override": "GET", "Sec-Fetch-Site": "cross-site"}, false},
+	}
+	for _, method := range []string{"POST", "PUT", "PATCH", "DELETE"} {
+		for _, c := range cases {
+			resp, _ := get(t, l, method, "/api/v1/me/qa/echo", `{"s":"x"}`, c.hdr, ck)
+			if blocked := resp.StatusCode == 403; blocked == c.ok || (c.ok && method == "POST" && resp.StatusCode != 201) {
+				t.Errorf("%s %v: %d (허용 기대 %v)", method, c.hdr, resp.StatusCode, c.ok)
+			}
+		}
+	}
+	if resp, _ := get(t, l, "GET", "/api/v1/me/qa/whoami", "", map[string]string{"Sec-Fetch-Site": "cross-site"}, ck); resp.StatusCode != 200 {
+		t.Errorf("GET cross-site: %d", resp.StatusCode)
+	}
+}
+
+// T4: 위조·잘린·초대형 세션 ID, kind 혼용, 만료 경계, 폐기 후 재사용, 동시 폐기.
+func TestQA1_SessionAttacks(t *testing.T) {
+	fc := clock.NewFake(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
+	l := startLive(t, fc, func(c *config.Server) { c.SessionIdle, c.SessionMax = 30*time.Minute, 2*time.Hour })
+	status := func(ck *http.Cookie) int {
+		resp, _ := get(t, l, "GET", "/api/v1/me/qa/whoami", "", nil, ck)
+		return resp.StatusCode
+	}
+	good := l.cookie(t, "7")
+	if s := status(good); s != 200 {
+		t.Fatal(s)
+	}
+	for _, v := range []string{"x", good.Value[:len(good.Value)-1], good.Value + "A", strings.ToUpper(good.Value), strings.ToLower(good.Value), strings.Repeat("A", 4000), "%00", good.Value + "%00", "'--"} {
+		if s := status(&http.Cookie{Name: good.Name, Value: v}); s != 401 {
+			t.Errorf("위조 %.30q -> %d", v, s)
+		}
+	}
+	staff, err := auth.NewManager(l.eng.Core(), l.clk, auth.Config{Kind: auth.KindStaff})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sid, err := staff.Issue(context.Background(), "7")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s := status(&http.Cookie{Name: good.Name, Value: sid}); s != 401 {
+		t.Errorf("staff 세션을 user 쿠키로: %d", s)
+	}
+	fc.Advance(30 * time.Minute)
+	if s := status(good); s != 200 {
+		t.Errorf("유휴 경계: %d", s)
+	}
+	fc.Advance(30*time.Minute + time.Second)
+	if s := status(good); s != 401 {
+		t.Errorf("유휴 초과: %d", s)
+	}
+	ck := l.cookie(t, "8")
+	for i := 0; i < 5; i++ {
+		fc.Advance(20 * time.Minute)
+		if s := status(ck); s != 200 {
+			t.Fatalf("활동 중 %d: %d", i, s)
+		}
+	}
+	fc.Advance(20 * time.Minute)
+	if s := status(ck); s != 401 {
+		t.Errorf("절대 만료: %d", s)
+	}
+	ck = l.cookie(t, "9")
+	var wg sync.WaitGroup
+	for i := 0; i < 60; i++ {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			if i%10 == 5 {
+				fc.Advance(2 * time.Minute)
+			}
+			if i == 30 {
+				_ = l.mgr.Revoke(context.Background(), ck.Value)
+			}
+			if s := status(ck); s != 200 && s != 401 {
+				t.Errorf("경합 중 %d", s)
+			}
+		}(i)
+	}
+	wg.Wait()
+	if s := status(ck); s != 401 {
+		t.Errorf("폐기 후 재사용: %d", s)
+	}
+}
+
+// T3: 모든 에러 종류의 상태·봉투·비노출, 그리고 세션 ID·Authorization·쿼리·본문의 비밀이 응답과 로그에 없다(DB 장애 포함).
+func TestQA1_ErrorKindsAndNoSecretLeak(t *testing.T) {
+	l := startLive(t, nil, func(c *config.Server) { c.MaxBodyBytes = 300 })
+	ck := l.cookie(t, "7")
+	const q, bsec = "QUERY-SECRET-bb22", "BODY-SECRET-cc33"
+	secrets := []string{ck.Value, q, bsec, "AUTHZ-SECRET-aa11", "FORGED-COOKIE-dd44"}
+	hdr := map[string]string{"Authorization": "Bearer AUTHZ-SECRET-aa11"}
+	check := func(label string, resp *http.Response, b string) {
+		all := b + fmt.Sprint(resp.Header)
+		for _, s := range append(secrets, "SECRET-VALUE", "qa-panic", "goroutine ", ".go:") {
+			if strings.Contains(all, s) {
+				t.Errorf("%s: 응답에 %q: %.150s", label, s, b)
+			}
+		}
+	}
+	for k, want := range map[string]int{"notfound": 404, "conflict": 409, "invalid": 400, "forbidden": 403, "unauth": 401, "rate": 429, "unavailable": 503, "canceled": 499,
+		"internal": 500, "plain": 500, "wrapped": 409, "kind255": 500, "bare": 500, "ctxdl": 503, "ctxcancel": 499, "panicerr": 500} {
+		resp, b := get(t, l, "GET", "/api/v1/me/qa/err/"+k+"?token="+q, "", hdr, ck)
+		if resp.StatusCode != want || resp.Header.Get("Cache-Control") != "no-store" || (want >= 500 && !strings.Contains(b, "request_id")) {
+			t.Errorf("%s: %d %s", k, resp.StatusCode, b)
+		}
+		check(k, resp, b)
+	}
+	for _, c := range []struct {
+		method, path, body string
+		cookie             *http.Cookie
+	}{
+		{"GET", "/api/v1/me/qa/whoami?token=" + q, "", &http.Cookie{Name: ck.Name, Value: "FORGED-COOKIE-dd44"}},
+		{"GET", "/api/v1/me/nope?token=" + q, "", ck}, {"PATCH", "/api/v1/me/qa/whoami?token=" + q, "", ck},
+		{"POST", "/api/v1/me/qa/echo", `{"s":"` + bsec + strings.Repeat("x", 400) + `"}`, ck}, {"POST", "/api/v1/me/qa/echo", `{"s":"` + bsec + `"`, ck},
+		{"POST", "/api/v1/me/qa/echo", `{"password":"` + bsec + `"}`, ck}, {"GET", "/api/v1/me/qa/panic?token=" + q, "", ck},
+	} {
+		resp, b := get(t, l, c.method, c.path, c.body, hdr, c.cookie)
+		check(c.method+" "+c.path, resp, b)
+	}
+	l.fault.kill(t)
+	resp, b := get(t, l, "GET", "/api/v1/me/qa/whoami?token="+q, "", hdr, ck)
+	check("db-down", resp, b)
+	logs := l.logString()
+	for _, s := range secrets {
+		if strings.Contains(logs, s) {
+			t.Errorf("로그에 비밀 %q", s)
+		}
+	}
+	if resp.StatusCode == 503 && !strings.Contains(logs, "세션 조회 실패") {
+		t.Error("503 원인이 로그에 없음")
+	}
+	for _, line := range strings.Split(strings.TrimSpace(logs), "\n") {
+		for _, st := range []string{"400", "401", "403", "404", "405", "409", "413", "429", "499"} {
+			if strings.Contains(line, `"status":`+st+`,`) && strings.Contains(line, `"level":"ERROR"`) {
+				t.Errorf("클라이언트 오류가 ERROR 수준: %.200s", line)
+			}
+		}
+		for _, st := range []string{"500", "503"} {
+			if strings.Contains(line, `"status":`+st+`,`) && !strings.Contains(line, `"level":"ERROR"`) {
+				t.Errorf("5xx 가 ERROR 아님: %.200s", line)
+			}
+		}
+	}
+}
+
+// T4: 원시 TCP 의 비정상 요청 — 의도하지 않은 5xx·응답 분할·내부 정보 노출이 없다.
+func TestQA1_RawHTTPAbuseAndBodyLimits(t *testing.T) {
+	l := startLive(t, nil, func(c *config.Server) { c.MaxHeaderBytes, c.MaxBodyBytes = 8<<10, 300 })
+	ck := l.cookie(t, "7")
+	cookie := "Cookie: " + ck.Name + "=" + ck.Value + "\r\n"
+	req := func(start string, headers ...string) string {
+		return start + "\r\nHost: x\r\n" + cookie + strings.Join(headers, "") + "Connection: close\r\n\r\n"
+	}
+	post := func(headers, body string) string { return req("POST /api/v1/me/qa/echo HTTP/1.1", headers) + body }
+	chunk := func(s string) string { return fmt.Sprintf("%x\r\n%s\r\n", len(s), s) }
+	cl := func(s string) string { return fmt.Sprintf("Content-Length: %d\r\n", len(s)) }
+	const j, ok = "Content-Type: application/json\r\n", `{"s":"ok"}`
+	big := strings.Repeat("x", 600)
+	for _, c := range []struct {
+		name, payload, want string // want: 허용 상태 코드("|" 구분), "" 는 응답 없이 닫힘 허용
+	}{
+		{"HTTP/1.0", "GET /api/v1/me/qa/whoami HTTP/1.0\r\n" + cookie + "\r\n", "200"},
+		{"TRACE", req("TRACE /api/v1/me/qa/whoami HTTP/1.1"), "405"}, {"CONNECT", req("CONNECT x:443 HTTP/1.1"), "404|405|400"},
+		{"큰 헤더", req("GET /healthz HTTP/1.1", "X-Big: "+strings.Repeat("a", 20000)+"\r\n"), "431"},
+		{"헤더 3000개", req("GET /healthz HTTP/1.1", strings.Repeat("X-A: 1\r\n", 3000)), "431"},
+		{"CL 중복", post(j+"Content-Length: 5\r\nContent-Length: 7\r\n", `{"s":""}`), "400"},
+		{"CL+TE", post(j+"Content-Length: 4\r\nTransfer-Encoding: chunked\r\n", "0\r\n\r\n"), "201|400"},
+		{"알 수 없는 TE", post(j+"Transfer-Encoding: gzip, chunked\r\n", "0\r\n\r\n"), "501|400"},
+		{"청크 크기 오버플로", post(j+"Transfer-Encoding: chunked\r\n", "FFFFFFFFFFFFFFFFF\r\n"), "400"},
+		{"Host 없음", "GET /healthz HTTP/1.1\r\n\r\n", "400"}, {"Host 둘", "GET /healthz HTTP/1.1\r\nHost: a\r\nHost: b\r\n\r\n", "400"},
+		{"헤더 이름 공백", "GET /healthz HTTP/1.1\r\nHost: a\r\nX Bad: 1\r\n\r\n", "400"},
+		{"요청줄 NUL", "GET /healthz\x00 HTTP/1.1\r\nHost: a\r\n\r\n", "400|404"}, {"큰 요청줄", "GET /" + strings.Repeat("a", 70000) + " HTTP/1.1\r\nHost: x\r\n\r\n", "431|414|400"},
+		{"%00 경로", req("GET /api/v1/me/qa/whoami%00 HTTP/1.1"), "404|400"}, {"%2e%2e", req("GET /api/v1/me/%2e%2e/public/qapub/ping HTTP/1.1"), "404|307|400"},
+		{"%2F", req("GET /api/v1/me%2Fqa/whoami HTTP/1.1"), "404"}, {"대문자 경로", req("GET /API/V1/ME/qa/whoami HTTP/1.1"), "404"},
+		{"후행 슬래시", req("GET /api/v1/me/qa/whoami/ HTTP/1.1"), "404"}, {"유사 문자", req("GET /api/v1/me/qa/whoamı HTTP/1.1"), "404|400"},
+		{"쿼리 CRLF", req("GET /api/v1/me/qa/whoami?x=%0d%0aSet-Cookie:%20a=b HTTP/1.1"), "200"},
+		{"Expect 이상", post(j+cl(ok)+"Expect: foo\r\n", ok), "417"},
+		{"CL 보다 짧은 본문", post(j+"Content-Length: 50\r\n", `{"s":"a"}`), "400|"},
+		{"CL 상한 초과", post(j+cl(`{"s":"`+big+`"}`), `{"s":"`+big+`"}`), "413"},
+		{"청크 상한 초과", post(j+"Transfer-Encoding: chunked\r\n", chunk(`{"s":"`+big)+chunk(`"}`)+"0\r\n\r\n"), "413"},
+		{"청크 정상", post(j+"Transfer-Encoding: chunked\r\n", chunk(ok)+"0\r\n\r\n"), "201"},
+		{"UTF-8 대문자", post("Content-Type: application/json;charset=UTF-8\r\n"+cl(ok), ok), "201"},
+		{"latin1", post("Content-Type: application/json; charset=latin1\r\n"+cl(ok), ok), "415"}, {"jsonx", post("Content-Type: application/jsonx\r\n"+cl(ok), ok), "415"},
+		{"form", post("Content-Type: application/x-www-form-urlencoded\r\n"+cl(ok), ok), "415"}, {"CT 없음", post(cl(ok), ok), "415"},
+		{"CT 목록", post("Content-Type: application/json, text/plain\r\n"+cl(ok), ok), "415"},
+		{"CE identity", post(j+"Content-Encoding: identity\r\n"+cl(ok), ok), "415"}, {"CE gzip", post(j+"Content-Encoding: gzip\r\n"+cl(ok), ok), "415"},
+		{"HEAD 본문", req("HEAD /api/v1/me/qa/whoami HTTP/1.1", "Content-Length: 4\r\n") + "abcd", "400"},
+	} {
+		resp := raw(t, l.addr, c.payload, 1500*time.Millisecond)
+		code := ""
+		if f := strings.Fields(statusLine(resp)); len(f) > 1 {
+			code = f[1]
+		}
+		allowed := false
+		for _, w := range strings.Split(c.want, "|") {
+			allowed = allowed || w == code
+		}
+		if !allowed {
+			t.Errorf("%s: %q (허용 %q)", c.name, statusLine(resp), c.want)
+		}
+		head, _, _ := strings.Cut(resp, "\r\n\r\n")
+		if strings.Contains(strings.ToLower(head), "\r\nset-cookie: a=b") || strings.Contains(resp, "goroutine ") || strings.Contains(resp, ".go:") {
+			t.Errorf("%s: 응답 분할·내부 노출: %.200q", c.name, resp)
+		}
+	}
+}
+
+// T4: slowloris — 끝내지 않는 헤더는 HeaderTimeout, 멈춘 본문은 ReadTimeout 으로 끊기고, 느린 연결이 많아도 정상 요청은 처리된다.
+func TestQA1_SlowlorisTimeouts(t *testing.T) {
+	l := startLive(t, nil, func(c *config.Server) {
+		c.HeaderTimeout, c.ReadTimeout, c.WriteTimeout, c.RequestTimeout, c.IdleTimeout = 500*time.Millisecond, time.Second, 3*time.Second, 2*time.Second, time.Second
+	})
+	ck := l.cookie(t, "7")
+	timed := func(payload string) (time.Duration, string) {
+		start := time.Now()
+		r := raw(t, l.addr, payload, 6*time.Second)
+		return time.Since(start), r
+	}
+	if d, _ := timed("GET /healthz HTTP/1.1\r\nHost: x\r\nX-Slow: "); d > 2500*time.Millisecond {
+		t.Errorf("헤더 정지: %v", d)
+	} else {
+		t.Logf("헤더 정지 %v 뒤 종료", d)
+	}
+	if d, r := timed("POST /api/v1/me/qa/echo HTTP/1.1\r\nHost: x\r\nCookie: " + ck.Name + "=" + ck.Value + "\r\nContent-Type: application/json\r\nContent-Length: 100\r\n\r\n{\"s\":"); d > 3500*time.Millisecond {
+		t.Errorf("본문 정지: %v %q", d, statusLine(r))
+	} else {
+		t.Logf("본문 정지 %v 뒤 %q", d, statusLine(r))
+	}
+	if d, _ := timed("GET /healthz HTTP/1.1\r\nHost: x\r\n\r\n"); d > 3*time.Second {
+		t.Errorf("유휴 keep-alive: %v", d)
+	}
+	var conns []net.Conn
+	for i := 0; i < 200; i++ {
+		c, err := net.Dial("tcp", l.addr)
+		if err != nil {
+			break
+		}
+		conns = append(conns, c)
+		_, _ = c.Write([]byte("GET /healthz HTTP/1.1\r\nHost: x\r\nX: "))
+	}
+	if resp, _ := get(t, l, "GET", "/healthz", "", nil, nil); resp.StatusCode != 200 {
+		t.Errorf("느린 연결 %d개 중 정상 요청: %d", len(conns), resp.StatusCode)
+	}
+	for _, c := range conns {
+		c.Close()
+	}
+}
+
+// T6: 연결 단절(요청 전·중) fail-closed 와 복구, 풀 고갈, 문장 타임아웃.
+func TestQA1_DBFaults(t *testing.T) {
+	l := startLive(t, nil, func(c *config.Server) {
+		c.DBMaxConns, c.DBStatementTimeout, c.RequestTimeout, c.WriteTimeout = 4, time.Second, 1500*time.Millisecond, 4*time.Second
+	})
+	ck := l.cookie(t, "7")
+	st := func(path string) (int, string) {
+		resp, b := get(t, l, "GET", path, "", nil, ck)
+		return resp.StatusCode, b
+	}
+	recoverOK := func(label string) {
+		var s int
+		for i := 0; i < 40; i++ {
+			if s, _ = st("/api/v1/me/qa/dbone"); s == 200 {
+				return
+			}
+			time.Sleep(200 * time.Millisecond)
+		}
+		t.Errorf("%s 뒤 복구 실패: %d", label, s)
+	}
+	recoverOK("기동")
+	t.Logf("백엔드 %d 개 종료", l.fault.kill(t))
+	var codes []int
+	for i := 0; i < 8; i++ {
+		s, b := st("/api/v1/me/qa/whoami")
+		codes = append(codes, s)
+		if s != 200 && s != 503 {
+			t.Errorf("단절 직후 %d %s", s, b)
+		}
+		if s == 200 {
+			break
+		}
+	}
+	t.Logf("단절 직후 상태 열: %v", codes)
+	if resp, _ := get(t, l, "GET", "/healthz", "", nil, ck); resp.StatusCode != 200 {
+		t.Errorf("healthz: %d", resp.StatusCode)
+	}
+	recoverOK("단절")
+	res := make(chan int, 1)
+	go func() { s, _ := st("/api/v1/me/qa/dbsleep?secs=0.8"); res <- s }()
+	time.Sleep(300 * time.Millisecond)
+	l.fault.kill(t)
+	if s := <-res; s != 503 && s != 500 {
+		t.Errorf("요청 중 단절: %d", s)
+	} else {
+		t.Logf("요청 중 단절: %d", s)
+	}
+	recoverOK("요청 중 단절")
+	start := time.Now()
+	s, b := st("/api/v1/me/qa/dbsleep?secs=4")
+	if s != 503 || time.Since(start) > 3*time.Second || strings.Contains(b, "pg_sleep") || strings.Contains(b, "57014") {
+		t.Errorf("문장 타임아웃: %d %s %v", s, b, time.Since(start))
+	}
+	var wg sync.WaitGroup
+	var mu sync.Mutex
+	dist := map[int]int{}
+	for i := 0; i < 12; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			s, _ := st("/api/v1/me/qa/dbsleep?secs=0.9")
+			mu.Lock()
+			dist[s]++
+			mu.Unlock()
+		}()
+	}
+	wg.Wait()
+	t.Logf("풀 고갈 분포: %v", dist)
+	for s := range dist {
+		if s != 200 && s != 503 {
+			t.Errorf("풀 고갈 중 %d", s)
+		}
+	}
+	recoverOK("풀 고갈")
+	if n := l.fault.conns(t); n > 4 {
+		t.Errorf("연결 %d > MaxConns 4", n)
+	}
+}
+
+func coreGoroutines() (n int, sample string) {
+	buf := make([]byte, 1<<22)
+	buf = buf[:runtime.Stack(buf, true)]
+	for _, g := range strings.Split(string(buf), "\n\n") {
+		if !strings.Contains(g, "malgngo-core/") && !strings.Contains(g, "net/http.(*conn).serve") && !strings.Contains(g, "net/http.(*Server).Serve") {
+			continue
+		}
+		if strings.Contains(g, "app_test.coreGoroutines") || (strings.Contains(g, "testing.tRunner") && !strings.Contains(g, "malgngo-core/server")) ||
+			strings.Contains(g, "pgxpool") || strings.Contains(g, "puddle") || strings.Contains(g, "pgconn") {
+			continue
+		}
+		n++
+		sample = g
+	}
+	return
+}
+
+// T5: 요청 중 끊김·패닉·기한 초과·부분 요청 뒤 서버를 끝내면 코어 고루틴이 남지 않는다.
+func TestQA1_NoGoroutineLeakAfterAbusiveTraffic(t *testing.T) {
+	base, _ := coreGoroutines()
+	l := startLive(t, nil, func(c *config.Server) {
+		c.RequestTimeout, c.WriteTimeout, c.ShutdownGrace = 400*time.Millisecond, 2*time.Second, 2*time.Second
+	})
+	ck := l.cookie(t, "7")
+	cookie := "Cookie: " + ck.Name + "=" + ck.Value + "\r\n"
+	var wg sync.WaitGroup
+	for i := 0; i < 30; i++ {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			switch i % 5 {
+			case 0:
+				raw(t, l.addr, "GET /api/v1/me/qa/slow HTTP/1.1\r\nHost: x\r\n"+cookie+"\r\n", 60*time.Millisecond)
+			case 1:
+				get(t, l, "GET", "/api/v1/me/qa/panic", "", nil, ck)
+			case 2:
+				if resp, _ := get(t, l, "GET", "/api/v1/me/qa/slow", "", nil, ck); resp.StatusCode != 503 {
+					t.Errorf("요청 기한 초과: %d", resp.StatusCode)
+				}
+			case 3:
+				raw(t, l.addr, "GET /healthz HTTP/1.1\r\nHost: x\r\nX-A: ", 10*time.Millisecond)
+			case 4:
+				raw(t, l.addr, "POST /api/v1/me/qa/echo HTTP/1.1\r\nHost: x\r\n"+cookie+"Content-Type: application/json\r\nContent-Length: 100\r\n\r\n{\"s\":", 30*time.Millisecond)
+			}
+		}(i)
+	}
+	wg.Wait()
+	if mid, _ := coreGoroutines(); mid <= base {
+		t.Fatalf("전제: 서버가 도는 중인데 코어 고루틴이 늘지 않음(%d <= %d)", mid, base)
+	}
+	l.cancel()
+	select {
+	case err := <-l.done:
+		l.done <- err
+	case <-time.After(10 * time.Second):
+		t.Fatal("종료 안 됨")
+	}
+	var n int
+	var sample string
+	for i := 0; i < 60; i++ {
+		if n, sample = coreGoroutines(); n <= base {
+			return
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	t.Errorf("종료 뒤 코어 고루틴 %d > 기준 %d:\n%s", n, base, sample)
+}

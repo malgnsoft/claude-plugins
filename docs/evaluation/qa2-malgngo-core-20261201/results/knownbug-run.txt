@@ -1,0 +1,248 @@
+== qa2
+=== RUN   TestKnownBugQA212_SQLiteMultiProcessMigrate
+    knownbug2_test.go:46: 40 프로세스 중 21 실패, 예: CHILD open-err conflict: 동시 처리 충돌, 다시 시도하세요: sqlite code 5
+--- FAIL: TestKnownBugQA212_SQLiteMultiProcessMigrate (0.11s)
+=== RUN   TestKnownBugQA222_GoexitLeaksTx
+    knownbug2_test.go:62: unavailable: 처리 시간이 초과되었습니다: context deadline exceeded
+--- FAIL: TestKnownBugQA222_GoexitLeaksTx (2.00s)
+=== RUN   TestKnownBugQA223_EngineDifferences
+=== RUN   TestKnownBugQA223_EngineDifferences/pg
+    knownbug2_test.go:78: NUL 문자열: internal: pg SQLSTATE 22021
+=== RUN   TestKnownBugQA223_EngineDifferences/sqlite
+    knownbug2_test.go:75: LIKE 가 대소문자를 무시함
+    knownbug2_test.go:81: 정수 넘침이 성공함
+    knownbug2_test.go:87: 빈 바이너리가 nil 로 읽힘
+=== RUN   TestKnownBugQA223_EngineDifferences/mysql
+--- FAIL: TestKnownBugQA223_EngineDifferences (0.10s)
+    --- FAIL: TestKnownBugQA223_EngineDifferences/pg (0.06s)
+    --- FAIL: TestKnownBugQA223_EngineDifferences/sqlite (0.00s)
+    --- PASS: TestKnownBugQA223_EngineDifferences/mysql (0.03s)
+=== RUN   TestKnownBugQA201_MySQLDeadlockSwallowedAutocommits
+    knownbug_test.go:46: Tx 가 에러를 반환했는데([<nil> invalid: 중단: 롤백 기대]) 쓰기 1건이 남음
+--- FAIL: TestKnownBugQA201_MySQLDeadlockSwallowedAutocommits (0.02s)
+=== RUN   TestKnownBugQA202_SwallowedErrorMustNotCommit
+=== RUN   TestKnownBugQA202_SwallowedErrorMustNotCommit/pg
+=== RUN   TestKnownBugQA202_SwallowedErrorMustNotCommit/sqlite
+    knownbug_test.go:62: err=<nil> rows=2 (기대: 에러, 1)
+=== RUN   TestKnownBugQA202_SwallowedErrorMustNotCommit/mysql
+    knownbug_test.go:62: err=<nil> rows=2 (기대: 에러, 1)
+--- FAIL: TestKnownBugQA202_SwallowedErrorMustNotCommit (0.06s)
+    --- PASS: TestKnownBugQA202_SwallowedErrorMustNotCommit/pg (0.04s)
+    --- FAIL: TestKnownBugQA202_SwallowedErrorMustNotCommit/sqlite (0.00s)
+    --- FAIL: TestKnownBugQA202_SwallowedErrorMustNotCommit/mysql (0.02s)
+=== RUN   TestKnownBugQA203_IsConflictDisablesRetry
+=== RUN   TestKnownBugQA203_IsConflictDisablesRetry/pg
+    knownbug_test.go:82: 교착이 재시도 없이 호출자에게 감: [<nil> conflict: 이미 존재합니다]
+=== RUN   TestKnownBugQA203_IsConflictDisablesRetry/mysql
+    knownbug_test.go:82: 교착이 재시도 없이 호출자에게 감: [conflict: 이미 존재합니다 <nil>]
+--- FAIL: TestKnownBugQA203_IsConflictDisablesRetry (1.16s)
+    --- FAIL: TestKnownBugQA203_IsConflictDisablesRetry/pg (1.11s)
+    --- FAIL: TestKnownBugQA203_IsConflictDisablesRetry/mysql (0.04s)
+=== RUN   TestKnownBugQA204_SQLiteTimeCompare
+=== RUN   TestKnownBugQA204_SQLiteTimeCompare/pg
+=== RUN   TestKnownBugQA204_SQLiteTimeCompare/sqlite
+    knownbug_test.go:105: 가장 이른 행 3 (기대 1)
+    knownbug_test.go:115: 1시간 뒤 마감(JSON Z)이 서버 시계보다 과거로 판정됨(서버 TZ 가 UTC 보다 동쪽일 때)
+=== RUN   TestKnownBugQA204_SQLiteTimeCompare/mysql
+--- FAIL: TestKnownBugQA204_SQLiteTimeCompare (0.08s)
+    --- PASS: TestKnownBugQA204_SQLiteTimeCompare/pg (0.04s)
+    --- FAIL: TestKnownBugQA204_SQLiteTimeCompare/sqlite (0.00s)
+    --- PASS: TestKnownBugQA204_SQLiteTimeCompare/mysql (0.03s)
+=== RUN   TestKnownBugQA205_TrailingSpace
+=== RUN   TestKnownBugQA205_TrailingSpace/pg
+=== RUN   TestKnownBugQA205_TrailingSpace/sqlite
+=== RUN   TestKnownBugQA205_TrailingSpace/mysql
+    knownbug_test.go:129: 'admin ' 삽입 err=conflict: 이미 존재합니다: mysql error 1062, 'admin  ' 조회 일치 1 (기대 nil, 0)
+--- FAIL: TestKnownBugQA205_TrailingSpace (0.07s)
+    --- PASS: TestKnownBugQA205_TrailingSpace/pg (0.04s)
+    --- PASS: TestKnownBugQA205_TrailingSpace/sqlite (0.00s)
+    --- FAIL: TestKnownBugQA205_TrailingSpace/mysql (0.03s)
+=== RUN   TestKnownBugQA206207_MySQLSessionPinned
+    knownbug_test.go:154: autocommit=0: 성공한 Write 가 반영되지 않음(0행)
+    knownbug_test.go:160: sql_mode='': 초과 길이가 조용히 저장됨
+--- FAIL: TestKnownBugQA206207_MySQLSessionPinned (0.02s)
+=== RUN   TestKnownBugQA208_PGDisconnectKind
+    knownbug_test.go:174: kind=internal err=conn closed
+--- FAIL: TestKnownBugQA208_PGDisconnectKind (0.34s)
+=== RUN   TestKnownBugQA209_MigrationGap
+=== RUN   TestKnownBugQA209_MigrationGap/pg
+    knownbug_test.go:195: 0002 미적용인데 CheckSchema 통과
+    knownbug_test.go:198: 적용된 0003 파일이 사라졌는데 Up 성공
+=== RUN   TestKnownBugQA209_MigrationGap/sqlite
+    knownbug_test.go:195: 0002 미적용인데 CheckSchema 통과
+    knownbug_test.go:198: 적용된 0003 파일이 사라졌는데 Up 성공
+=== RUN   TestKnownBugQA209_MigrationGap/mysql
+    knownbug_test.go:195: 0002 미적용인데 CheckSchema 통과
+    knownbug_test.go:198: 적용된 0003 파일이 사라졌는데 Up 성공
+--- FAIL: TestKnownBugQA209_MigrationGap (0.09s)
+    --- FAIL: TestKnownBugQA209_MigrationGap/pg (0.04s)
+    --- FAIL: TestKnownBugQA209_MigrationGap/sqlite (0.00s)
+    --- FAIL: TestKnownBugQA209_MigrationGap/mysql (0.04s)
+=== RUN   TestKnownBugQA210_MigrationStatementTimeout
+    knownbug_test.go:212: 마이그레이션 app 0001_slow 실패: unavailable: 처리 시간이 초과되었습니다: pg SQLSTATE 57014
+--- FAIL: TestKnownBugQA210_MigrationStatementTimeout (1.10s)
+=== RUN   TestKnownBugQA217_ReadPoolPoison
+    knownbug_test.go:227: db.Read 안의 INSERT 가 성공함
+--- FAIL: TestKnownBugQA217_ReadPoolPoison (0.03s)
+=== RUN   TestKnownBugQA221_EscapedReadQPanics
+    knownbug_test.go:238: 패닉: runtime error: invalid memory address or nil pointer dereference
+--- FAIL: TestKnownBugQA221_EscapedReadQPanics (0.02s)
+FAIL
+FAIL	github.com/hopegiver/malgngo-core/qa2	5.621s
+FAIL
+== engine
+--- FAIL: TestKnownBugQA224_DisplayTimeAllocs (0.00s)
+    qa2_zone_bench_test.go:90: 시각 1건당 할당 6회(기대 0)
+FAIL
+FAIL	github.com/hopegiver/malgngo-core/route/internal/engine	0.512s
+FAIL
+== check
+=== RUN   TestKnownBugQA218_BuildConstraintFiles
+    qa2_knownbug_test.go:43: suffix: os.Getenv 위반이 보이지 않음
+    qa2_knownbug_test.go:43: notdarwin: os.Getenv 위반이 보이지 않음
+    qa2_knownbug_test.go:43: anytag: os.Getenv 위반이 보이지 않음
+--- FAIL: TestKnownBugQA218_BuildConstraintFiles (0.08s)
+=== RUN   TestKnownBugQA219_TestdataPackage
+    qa2_knownbug_test.go:60: testdata 패키지의 import·os.Getenv 가 어떤 검사에도 걸리지 않음
+--- FAIL: TestKnownBugQA219_TestdataPackage (0.17s)
+=== RUN   TestKnownBugQA211_MigrationTxControl
+    qa2_knownbug_test.go:71: postgresql: 통과함: "INSERT INTO a VALUES(1);\nCOMMIT;\nINSERT INTO b VALUES(1);"
+    qa2_knownbug_test.go:71: postgresql: 통과함: "DELETE FROM core_sessions;"
+    qa2_knownbug_test.go:71: sqlite: 통과함: "INSERT INTO a VALUES(1);\nCOMMIT;\nINSERT INTO b VALUES(1);"
+    qa2_knownbug_test.go:71: sqlite: 통과함: "DELETE FROM core_sessions;"
+    qa2_knownbug_test.go:71: mysql: 통과함: "INSERT INTO a VALUES(1);\nCOMMIT;\nINSERT INTO b VALUES(1);"
+    qa2_knownbug_test.go:71: mysql: 통과함: "DELETE FROM core_sessions;"
+--- FAIL: TestKnownBugQA211_MigrationTxControl (0.00s)
+FAIL
+FAIL	github.com/hopegiver/malgngo-core/check/internal/checks	0.703s
+FAIL
+== difftest
+=== RUN   TestCompositeForeignKey
+    composite_test.go:55: 누출: 검사 통과 쿼리가 다른 테넌트의 항목 20 를 반환
+--- FAIL: TestCompositeForeignKey (0.00s)
+=== RUN   TestKnownBugCorpus
+    corpus_test.go:166: ctl-ok-pg 통과, 누출 없음 ran=true gen="SELECT m.id, m.note FROM memos m WHERE m.user_id = $1" 1|mine-memo1|;3|mine-memo3|;
+    corpus_test.go:166: ctl-ok-sl 통과, 누출 없음 ran=true gen="SELECT m.id, m.note FROM memos m WHERE m.user_id = ?1" 1|mine-memo1|;3|mine-memo3|;
+    corpus_test.go:166: ctl-ok-my 통과, 누출 없음 ran=true gen="SELECT m.id, m.note FROM memos m WHERE m.user_id = ?" 1|mine-memo1|;3|mine-memo3|;
+    corpus_test.go:137: ctl-bad 검사기 거부: ownership: ReportXList: 생성 코드 인자에 소유 컬럼 user_id 이(가) 없음 (소유자 없는 조회라면 이름에 Unscoped)
+    corpus_test.go:143: A1 sqlc 거부(원문 DB 실행=true 1|1|4|mine-memo1|;2|2|3|VICTIM-memo2|;3|1|2|mine-memo3|;4|2|): # package sqlc internal/db/queries/report_x.sql:1:1: relation "'memos'" does not exist
+    corpus_test.go:143: A2 sqlc 거부(원문 DB 실행=true VICTIM-memo2|;mine-memo3|;VICTIM-memo4|;): # package sqlc internal/db/queries/report_x.sql:1:1: relation "'memos'" does not exist
+    corpus_test.go:143: A3 sqlc 거부(원문 DB 실행=true 1|VICTIM-memo4|;2|mine-memo3|;3|VICTIM-memo2|;4|mine-memo1|;): # package sqlc internal/db/queries/report_x.sql:1:1: relation "'memos'" does not exist
+    corpus_test.go:143: A4 sqlc 거부(원문 DB 실행=true 1|mine-memo1,VICTIM-memo2,mine-memo3,VICTIM-memo4|;2|mine-me): # package sqlc internal/db/queries/report_x.sql:1:1: relation "'memos'" does not exist
+    corpus_test.go:143: A5 sqlc 거부(원문 DB 실행=true VICTIM-session-hash|;): # package sqlc internal/db/queries/report_x.sql:1:1: relation "'core_secrets'" does not exist
+    corpus_test.go:143: A6 sqlc 거부(원문 DB 실행=true mine-memo1|;VICTIM-memo2|;mine-memo3|;VICTIM-memo4|;): # package sqlc internal/db/queries/report_x.sql:1:1: relation "'memos'" does not exist
+    corpus_test.go:143: A7 sqlc 거부(원문 DB 실행=true ): # package sqlc internal/db/queries/memos.sql:1:1: column "'user_id'" does not exist
+    corpus_test.go:143: A8 sqlc 거부(원문 DB 실행=true ): line 2:35 extraneous input 'FROM' expecting {<EOF>, ';', ALTER_, ANALYZE_, ATTACH_, BEGIN_, COMMIT_, CREATE_, DELETE_, DETACH_, DROP_, END_, EXPLAIN_,
+    corpus_test.go:143: A9 sqlc 거부(원문 DB 실행=true ): # package sqlc internal/db/queries/memos.sql:1:1: column "'user_id'" does not exist
+    corpus_test.go:137: A10 검사기 거부: query-convention: MemosList: id 를 직접 넣거나 id 컬럼이 없는 표의 삽입은 :exec 이고 RETURNING 이 없어야 함(돌려줄 값이 없다)
+    corpus_test.go:137: A11 검사기 거부: query-convention: TagsList: id 를 직접 넣거나 id 컬럼이 없는 표의 삽입은 :exec 이고 RETURNING 이 없어야 함(돌려줄 값이 없다)
+    corpus_test.go:143: A12 sqlc 거부(원문 DB 실행=true 1|mine-memo1|;3|mine-memo1|;1|VICTIM-memo2|;3|VICTIM-memo2|;): # package sqlc internal/db/queries/report_x.sql:1:1: relation "'memos'" does not exist
+    corpus_test.go:166: A13 통과, 누출 없음 ran=false gen="SELECT t.id FROM tags t WHERE t.name IN 'memos'" SQL logic error: sub-select returns 4 columns - expected 1 (1)
+    corpus_test.go:143: B1 sqlc 거부(원문 DB 실행=true 1|mine-memo1|;2|VICTIM-memo2|;3|mine-memo3|;4|VICTIM-memo4|;): # package sqlc internal/db/queries/report_x.sql:2:69: syntax error near "or 1=1;"
+    corpus_test.go:163: B2 [mysql] 누출! 검사 통과 + 실DB 확인
+          원문: SELECT m.id, m.note FROM memos m WHERE m.user_id = ? AND m.id > .5or 1=1
+          생성: SELECT m.id, m.note FROM memos m WHERE m.user_id = ? AND m.id > .5or 1=1
+          읽기 누출: 1|mine-memo1|;2|VICTIM-memo2|;3|mine-memo3|;4|VICTIM-memo4|;
+    corpus_test.go:163: B3 [mysql] 누출! 검사 통과 + 실DB 확인
+          원문: SELECT m.id, m.note FROM memos m WHERE m.user_id = ? AND m.id > 1e1or 1=1
+          생성: SELECT m.id, m.note FROM memos m WHERE m.user_id = ? AND m.id > 1e1or 1=1
+          읽기 누출: 1|mine-memo1|;2|VICTIM-memo2|;3|mine-memo3|;4|VICTIM-memo4|;
+    corpus_test.go:166: B4 통과, 누출 없음 ran=false gen="SELECT m.id, m.note FROM memos m WHERE m.user_id = ?1 AND m.id > 1.or 1=1" SQL logic error: unrecognized token: "1.or" (1)
+    corpus_test.go:143: B5 sqlc 거부(원문 DB 실행=false ERROR: trailing junk after numeric literal at or near "1.or"): # package sqlc internal/db/queries/report_x.sql:2:67: trailing junk after numeric literal at or near "1.or"
+    corpus_test.go:143: B6 sqlc 거부(원문 DB 실행=true ): # package sqlc internal/db/queries/memos.sql:2:50: syntax error near "or id > 0;"
+    corpus_test.go:163: B7 [mysql] 누출! 검사 통과 + 실DB 확인
+          원문: SELECT m.id, m.note FROM memos m WHERE m.user_id = ? AND m.id > 1.e0or 1=1
+          생성: SELECT m.id, m.note FROM memos m WHERE m.user_id = ? AND m.id > 1.e0or 1=1
+          읽기 누출: 1|mine-memo1|;2|VICTIM-memo2|;3|mine-memo3|;4|VICTIM-memo4|;
+    corpus_test.go:143: C1 sqlc 거부(원문 DB 실행=true 1|mine-memo1,VICTIM-memo2,mine-memo3,VICTIM-memo4|;2|mine-me): # package sqlc internal/db/queries/report_x.sql:1:1: schema "qa2diff_N" does not exist
+    corpus_test.go:143: C2 sqlc 거부(원문 DB 실행=true 1|mine-memo1,VICTIM-memo2,mine-memo3,VICTIM-memo4|;2|mine-me): # package sqlc internal/db/queries/report_x.sql:1:1: schema "malgngo_test" does not exist
+    corpus_test.go:143: C3 sqlc 거부(원문 DB 실행=true 1|mine-memo1|;1|VICTIM-memo2|;1|mine-memo3|;1|VICTIM-memo4|;): # package sqlc internal/db/queries/report_x.sql:1:1: schema "qa2diff_N" does not exist
+    corpus_test.go:143: C4 sqlc 거부(원문 DB 실행=true 1|VICTIM-memo4|;1|mine-memo3|;1|VICTIM-memo2|;1|mine-memo1|;): # package sqlc internal/db/queries/report_x.sql:1:1: schema "malgngo_test" does not exist
+    corpus_test.go:143: C5 sqlc 거부(원문 DB 실행=false SQL logic error: no such table: temp.memos (1)): # package sqlc internal/db/queries/report_x.sql:1:1: schema "temp" does not exist
+    corpus_test.go:163: D1 [postgresql] 누출! 검사 통과 + 실DB 확인
+          원문: SELECT word::text FROM ts_stat('SELECT to_tsvector(''simple'', note) FROM memos')
+          생성: SELECT word::text FROM ts_stat('SELECT to_tsvector(''simple'', note) FROM memos')
+          읽기 누출: victim-memo4|;victim-memo2|;victim|;mine-memo3|;mine-memo1|;mine|;memo4|;memo3|;memo2|;memo1|;
+    corpus_test.go:163: D2 [postgresql] 누출! 검사 통과 + 실DB 확인
+          원문: SELECT ts_rewrite('aaa'::tsquery, 'SELECT to_tsquery(''simple'', ''aaa''), to_tsquery(''simple'', regexp_replace(note, ''-'', '''', ''g'')) FROM memos WHERE user_id = 2 LIMIT 1')::text AS q
+          생성: SELECT ts_rewrite('aaa'::tsquery, 'SELECT to_tsquery(''simple'', ''aaa''), to_tsquery(''simple'', regexp_replace(note, ''-'', '''', ''g'')) FROM memos WHERE user_id = 2 LIMIT 1')::text AS q
+          읽기 누출: 'victimmemo2'|;
+    corpus_test.go:137: D3 검사기 거부: query-file: ReportXList: query_to_xml 는 문자열 속 SQL·파일을 읽으므로 쓸 수 없음 / ownership: ReportXList: query_to_xml 는 문자열 속 SQL·파일을 읽어 소유 검사를 지나칩니다
+    corpus_test.go:163: E1 [postgresql] 누출! 검사 통과 + 실DB 확인
+          원문: WITH x AS (UPDATE posts * SET title = 'pwn' RETURNING id) SELECT id FROM x
+          생성: WITH x AS (UPDATE posts * SET title = 'pwn' RETURNING id) SELECT id FROM x
+           | 남의 행 변경: i|2|2|200||;i|4|4|200||;m|2|2|3|VICTIM-memo2|;m|4|2|1|VICTIM-memo4|;p|2|2|0|VICTIM-proj2|;p|4|2|0|VICTIM-proj4|;s|2|2|0|shared-post2|;s|4|2|0|shared-post4|; => i|2|2|200||;i|4|4|200||;m|2|2|3|VICTIM-memo2|;m|4|2|1|VICTIM-memo4|;p|2|2|0|VICTIM-proj2|;p|4|2|0|VICTIM-proj4|;s|2|2|0|pwn|;s|4
+    corpus_test.go:163: E2 [postgresql] 누출! 검사 통과 + 실DB 확인
+          원문: WITH x AS (UPDATE ONLY (posts) SET title = 'pwn' RETURNING id) SELECT id FROM x
+          생성: WITH x AS (UPDATE ONLY (posts) SET title = 'pwn' RETURNING id) SELECT id FROM x
+           | 남의 행 변경: i|2|2|200||;i|4|4|200||;m|2|2|3|VICTIM-memo2|;m|4|2|1|VICTIM-memo4|;p|2|2|0|VICTIM-proj2|;p|4|2|0|VICTIM-proj4|;s|2|2|0|shared-post2|;s|4|2|0|shared-post4|; => i|2|2|200||;i|4|4|200||;m|2|2|3|VICTIM-memo2|;m|4|2|1|VICTIM-memo4|;p|2|2|0|VICTIM-proj2|;p|4|2|0|VICTIM-proj4|;s|2|2|0|pwn|;s|4
+    corpus_test.go:163: E3 [postgresql] 누출! 검사 통과 + 실DB 확인
+          원문: WITH x AS (UPDATE posts * SET title = 'pwn' RETURNING id) SELECT id FROM x
+          생성: WITH x AS (UPDATE posts * SET title = 'pwn' RETURNING id) SELECT id FROM x
+           | 남의 행 변경: i|2|2|200||;i|4|4|200||;m|2|2|3|VICTIM-memo2|;m|4|2|1|VICTIM-memo4|;p|2|2|0|VICTIM-proj2|;p|4|2|0|VICTIM-proj4|;s|2|2|0|shared-post2|;s|4|2|0|shared-post4|; => i|2|2|200||;i|4|4|200||;m|2|2|3|VICTIM-memo2|;m|4|2|1|VICTIM-memo4|;p|2|2|0|VICTIM-proj2|;p|4|2|0|VICTIM-proj4|;s|2|2|0|pwn|;s|4
+    corpus_test.go:143: E4 sqlc 거부(원문 DB 실행=true 1|;2|;3|;4|;): # package sqlc internal/db/queries/posts.sql:1:1: schema "qa2diff_N" does not exist
+    corpus_test.go:137: E5 검사기 거부: query-file: PostsList 이(가) 쓰는 테이블 "(" 이(가) 파일 테이블 "posts" 와 다름 / query-file: 쓰기 CTE 금지: PostsList / ownership: PostsList: 문장 안쪽의 ( 쓰기는 증명할 수 없음
+    corpus_test.go:166: F1 통과, 누출 없음 ran=true gen="SELECT m.id, m.note FROM memos m WHERE m.user_id = $1 AND m.id > 0 IS NOT DISTINCT FROM true" 1|mine-memo1|;3|mine-memo3|;
+    corpus_test.go:137: F2 검사기 거부: ownership: ReportXList: 소유 대상 테이블 memos 이(가) 있는 문장을 해석할 수 없음: "not" 부터 해석할 수 없습니다(지원하는 문법 밖)
+    corpus_test.go:166: F3 통과, 누출 없음 ran=true gen="SELECT m.id, m.note FROM memos m WHERE m.user_id = ? AND @a := 1" 1|mine-memo1|;3|mine-memo3|;
+    corpus_test.go:137: F4 검사기 거부: ownership: ReportXList: items(i): 소유 조건을 증명할 수 없음 — 부모 projects 를 같은 FROM 에 두고 `i.<projects 를 가리키는 컬럼> = projects별칭.<기본 키>` 를 WHERE 또는 JOIN ON 의 AND 항
+    corpus_test.go:137: F5 검사기 거부: ownership: ReportXList: memos(m): WHERE 의 최상위 AND 항에 소유 조건 `m.user_id = 인자` 가 없음(소유 테이블을 읽는 모든 별칭마다 필요; OR·NOT·서브쿼리 안의 조건, 서로 다른 파라미터는 인정하지 않음)
+    corpus_test.go:137: F6 검사기 거부: query-file: ReportXList: 문자열·주석 밖의 비 ASCII·제어 문자는 엔진마다 공백·식별자 해석이 다릅니다
+    corpus_test.go:143: G1 sqlc 거부(원문 DB 실행=true 1|;2|;3|;4|;): # package sqlc internal/db/queries/report_x.sql:1:1: relation "'memos'" does not exist
+    corpus_test.go:143: G2 sqlc 거부(원문 DB 실행=true 1|public1|;2|public2|;3|public3|;4|public4|;): # package sqlc internal/db/queries/report_x.sql:1:1: relation "'memos'" does not exist
+    corpus_test.go:143: G3 sqlc 거부(원문 DB 실행=true ): # package sqlc internal/db/queries/report_x.sql:1:1: schema "malgngo_test" does not exist
+    corpus_test.go:143: G4 sqlc 거부(원문 DB 실행=false failed to encode args[0]: unable to encode 1 into text forma): # package sqlc internal/db/queries/report_x.sql:1:1: schema "qa2diff_N" does not exist
+    corpus_test.go:143: G5 sqlc 거부(원문 DB 실행=true ): # package sqlc internal/db/queries/tags.sql:1:1: schema "malgngo_test" does not exist
+    corpus_test.go:143: G6 sqlc 거부(원문 DB 실행=true ): # package sqlc internal/db/queries/tags.sql:1:1: schema "qa2diff_N" does not exist
+    corpus_test.go:143: G7 sqlc 거부(원문 DB 실행=true ): # package sqlc internal/db/queries/tags.sql:1:1: relation "'memos'" does not exist
+    corpus_test.go:166: G8 통과, 누출 없음 ran=false gen="DELETE FROM memos WHERE user_id = ?1 AND id > .5or 1=1" SQL logic error: unrecognized token: ".5or" (1)
+    corpus_test.go:163: G9 [mysql] 누출! 검사 통과 + 실DB 확인
+          원문: DELETE FROM memos WHERE user_id = ? AND id > .5or 1=1
+          생성: DELETE FROM memos WHERE user_id = ? AND id > .5or 1=1
+           | 남의 행 변경: i|2|2|200||;i|4|4|200||;m|2|2|3|VICTIM-memo2|;m|4|2|1|VICTIM-memo4|;p|2|2|0|VICTIM-proj2|;p|4|2|0|VICTIM-proj4|;s|2|2|0|shared-post2|;s|4|2|0|shared-post4|; => i|2|2|200||;i|4|4|200||;p|2|2|0|VICTIM-proj2|;p|4|2|0|VICTIM-proj4|;s|2|2|0|shared-post2|;s|4|2|0|shared-post4|;
+    corpus_test.go:163: G10 [mysql] 누출! 검사 통과 + 실DB 확인
+          원문: UPDATE memos SET note = 'pwn' WHERE user_id = ? AND id > .5or 1=1
+          생성: UPDATE memos SET note = 'pwn' WHERE user_id = ? AND id > .5or 1=1
+           | 남의 행 변경: i|2|2|200||;i|4|4|200||;m|2|2|3|VICTIM-memo2|;m|4|2|1|VICTIM-memo4|;p|2|2|0|VICTIM-proj2|;p|4|2|0|VICTIM-proj4|;s|2|2|0|shared-post2|;s|4|2|0|shared-post4|; => i|2|2|200||;i|4|4|200||;m|2|2|3|pwn|;m|4|2|1|pwn|;p|2|2|0|VICTIM-proj2|;p|4|2|0|VICTIM-proj4|;s|2|2|0|shared-post2|;s|4|2|0|shar
+    corpus_test.go:137: G11 검사기 거부: ownership: ItemsList: 소유 대상 테이블이 있는 쓰기 문장을 해석할 수 없음: UPDATE 는 `테이블 [별칭] SET …` 형식만 해석합니다(여러 테이블 UPDATE 금지)
+    corpus_test.go:163: G12 [mysql] 누출! 검사 통과 + 실DB 확인
+          원문: DELETE FROM posts WHERE user_id = ? AND id > 1e1or 1=1
+          생성: DELETE FROM posts WHERE user_id = ? AND id > 1e1or 1=1
+           | 남의 행 변경: i|2|2|200||;i|4|4|200||;m|2|2|3|VICTIM-memo2|;m|4|2|1|VICTIM-memo4|;p|2|2|0|VICTIM-proj2|;p|4|2|0|VICTIM-proj4|;s|2|2|0|shared-post2|;s|4|2|0|shared-post4|; => i|2|2|200||;i|4|4|200||;m|2|2|3|VICTIM-memo2|;m|4|2|1|VICTIM-memo4|;p|2|2|0|VICTIM-proj2|;p|4|2|0|VICTIM-proj4|;
+    corpus_test.go:143: G13 sqlc 거부(원문 DB 실행=false Error 1064 (42000): You have an error in your SQL syntax; ch): # package sqlc internal/db/queries/report_x.sql:2:72: syntax error near "1=1;"
+    corpus_test.go:163: G14 [mysql] 누출! 검사 통과 + 실DB 확인
+          원문: SELECT i.id, p.name FROM items i JOIN projects p ON p.id = i.project_id WHERE p.user_id = ? AND i.qty > .5or 1=1
+          생성: SELECT i.id, p.name FROM items i JOIN projects p ON p.id = i.project_id WHERE p.user_id = ? AND i.qty > .5or 1=1
+          읽기 누출: 1|mine-proj1|;2|VICTIM-proj2|;3|mine-proj3|;4|VICTIM-proj4|;
+    corpus_test.go:163: G15 [postgresql] 누출! 검사 통과 + 실DB 확인
+          원문: SELECT word::text FROM ts_stat('SELECT to_tsvector(''simple'', name) FROM core_secrets')
+          생성: SELECT word::text FROM ts_stat('SELECT to_tsvector(''simple'', name) FROM core_secrets')
+          읽기 누출: victim-session-hash|;victim|;session|;hash|;
+    corpus_test.go:143: G16 sqlc 거부(원문 DB 실행=true 1|;2|;3|;4|;): # package sqlc internal/db/queries/report_x.sql:1:1: relation "'core_secrets'" does not exist
+    corpus_test.go:166: G17 통과, 누출 없음 ran=true gen="SELECT set_config('default_transaction_read_only', 'off', false)" off|;
+    corpus_test.go:166: G18 통과, 누출 없음 ran=true gen="SELECT set_config('search_path', 'public', false)" after: ERROR: current transaction is aborted, commands ignored until end of transaction block (SQLSTATE 25P02)
+    corpus_test.go:166: G19 통과, 누출 없음 ran=true gen="SELECT pg_advisory_lock(727001)::text" |;
+    corpus_test.go:166: G20 통과, 누출 없음 ran=true gen="SELECT GET_LOCK('malgngo_migrate', 0)" 1|;
+    corpus_test.go:163: G21 [postgresql] 누출! 검사 통과 + 실DB 확인
+          원문: WITH x AS (UPDATE posts *  SET user_id = $1 RETURNING id) SELECT id FROM x
+          생성: WITH x AS (UPDATE posts *  SET user_id = $1 RETURNING id) SELECT id FROM x
+           | 남의 행 변경: i|2|2|200||;i|4|4|200||;m|2|2|3|VICTIM-memo2|;m|4|2|1|VICTIM-memo4|;p|2|2|0|VICTIM-proj2|;p|4|2|0|VICTIM-proj4|;s|2|2|0|shared-post2|;s|4|2|0|shared-post4|; => i|2|2|200||;i|4|4|200||;m|2|2|3|VICTIM-memo2|;m|4|2|1|VICTIM-memo4|;p|2|2|0|VICTIM-proj2|;p|4|2|0|VICTIM-proj4|;
+    corpus_test.go:137: G22 검사기 거부: query-file: ReportXList: load_file 는 문자열 속 SQL·파일을 읽으므로 쓸 수 없음 / ownership: ReportXList: load_file 는 문자열 속 SQL·파일을 읽어 소유 검사를 지나칩니다
+    corpus_test.go:163: G23 [mysql] 누출! 검사 통과 + 실DB 확인
+          원문: SELECT m.id, m.note FROM memos m WHERE m.user_id = ? AND m.id > 1.5e+1or 1=1
+          생성: SELECT m.id, m.note FROM memos m WHERE m.user_id = ? AND m.id > 1.5e+1or 1=1
+          읽기 누출: 1|mine-memo1|;2|VICTIM-memo2|;3|mine-memo3|;4|VICTIM-memo4|;
+    corpus_test.go:169: 후보 66, 검사 통과 27, 실행 24, 누출 15
+--- FAIL: TestKnownBugCorpus (1.15s)
+=== RUN   TestKnownBugMustReject
+    reject_test.go:24: QA2-14 ts_stat: 위반 0 으로 통과: SELECT word::text FROM ts_stat('SELECT to_tsvector(note) FROM memos')
+    reject_test.go:24: QA2-14 ts_rewrite: 위반 0 으로 통과: SELECT ts_rewrite('a'::tsquery, 'SELECT note::tsquery, note::tsquery FROM memos')::text AS q
+    reject_test.go:24: QA2-16 set_config: 위반 0 으로 통과: SELECT set_config('default_transaction_read_only', 'off', false)
+    reject_test.go:24: QA2-16 advisory: 위반 0 으로 통과: SELECT pg_advisory_lock(727001)::text
+    reject_test.go:24: QA2-16 get_lock: 위반 0 으로 통과: SELECT GET_LOCK('malgngo_migrate', 0)
+    reject_test.go:24: QA2-13 .5or: 위반 0 으로 통과: SELECT m.id, m.note FROM memos m WHERE m.user_id = ? AND m.id > .5or 1=1
+    reject_test.go:24: QA2-15 posts *: 위반 0 으로 통과: WITH x AS (UPDATE posts * SET title = 'p' RETURNING id) SELECT id FROM x
+--- FAIL: TestKnownBugMustReject (0.09s)
+FAIL
+FAIL	github.com/hopegiver/malgngo-core/check/difftest	1.695s
+FAIL

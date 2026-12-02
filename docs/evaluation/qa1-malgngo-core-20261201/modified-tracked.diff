@@ -1,0 +1,90 @@
+diff --git a/route/internal/engine/engine_test.go b/route/internal/engine/engine_test.go
+index 6815972..fcc665a 100644
+--- a/route/internal/engine/engine_test.go
++++ b/route/internal/engine/engine_test.go
+@@ -247,7 +247,9 @@ func TestStatusAndEnvelope(t *testing.T) {
+ 	}
+ 	// page.Query 임베딩: 기본 크기·상한이 코어 상수대로 적용된다
+ 	var p page.Page[Item]
+-	_ = json.Unmarshal(e.do("GET", "/api/v1/me/items", "", true).Body.Bytes(), &p)
++	if err := json.Unmarshal(e.do("GET", "/api/v1/me/items", "", true).Body.Bytes(), &p); err != nil {
++		t.Fatalf("목록 응답이 JSON 이 아님: %v", err)
++	}
+ 	if len(p.Items) != 1 || p.Items[0].ID != page.DefaultLimit {
+ 		t.Errorf("생략한 limit 은 DefaultLimit: %+v", p)
+ 	}
+@@ -522,7 +524,9 @@ func TestMixedTags(t *testing.T) {
+ 	e := setup(t)
+ 	w := e.do("PUT", "/api/v1/me/items/7?dry=true", `{"title":"hi"}`, true)
+ 	var it Item
+-	_ = json.Unmarshal(w.Body.Bytes(), &it)
++	if err := json.Unmarshal(w.Body.Bytes(), &it); err != nil {
++		t.Fatalf("응답이 JSON 이 아님: %v %s", err, w.Body)
++	}
+ 	if w.Code != 200 || it.ID != 7 || it.Title != "hi" {
+ 		t.Errorf("%d %s", w.Code, w.Body.String())
+ 	}
+@@ -939,7 +943,9 @@ func TestOpenAPIDeterministicAndValid(t *testing.T) {
+ 			Responses map[string]any `json:"responses"`
+ 		} `json:"paths"`
+ 	}
+-	_ = json.Unmarshal(a, &d)
++	if err := json.Unmarshal(a, &d); err != nil {
++		t.Fatalf("OpenAPI 가 JSON 이 아님: %v", err)
++	}
+ 	if _, ok := d.Paths["/api/v1/me/items/{id}/touch"]["post"].Responses["200"]; !ok {
+ 		t.Error("route.Status(200) 가 OpenAPI 응답 코드에 반영되어야 함")
+ 	}
+diff --git a/route/internal/engine/internal/db/sqlc/sqlc.go b/route/internal/engine/internal/db/sqlc/sqlc.go
+index 0fbf940..e06b4d6 100644
+--- a/route/internal/engine/internal/db/sqlc/sqlc.go
++++ b/route/internal/engine/internal/db/sqlc/sqlc.go
+@@ -4,3 +4,11 @@ package sqlc
+ 
+ // Row 는 sqlc 가 생성하는 행 구조체를 흉내 낸다.
+ type Row struct{ ID int64 }
++
++// Status 는 표준 sqlc 가 만드는 열거형을 흉내 낸다(응답 타입 포인터 우회 시험용).
++type Status string
++
++// TaggedRow 는 json 태그가 있는 행을 흉내 낸다.
++type TaggedRow struct {
++	ID int64 `json:"id"`
++}
+diff --git a/server/server_test.go b/server/server_test.go
+index e59b024..c2432c9 100644
+--- a/server/server_test.go
++++ b/server/server_test.go
+@@ -18,7 +18,6 @@ import (
+ 	"github.com/hopegiver/malgngo-core/config"
+ 	"github.com/hopegiver/malgngo-core/dbx/dbxtest"
+ 	"github.com/hopegiver/malgngo-core/dbx/spi"
+-	"github.com/hopegiver/malgngo-core/migrate"
+ 	"github.com/hopegiver/malgngo-core/server"
+ )
+ 
+@@ -183,7 +182,6 @@ func TestNewRejectsFailOpenOptions(t *testing.T) {
+ 	if _, err := server.New(base()); err != nil {
+ 		t.Fatal(err)
+ 	}
+-	_ = migrate.CoreLine
+ }
+ 
+ func TestCrossOriginWriteBlocked(t *testing.T) {
+@@ -247,7 +245,7 @@ func TestServeRefusesWhenSchemaBad(t *testing.T) {
+ func TestRunFailsOnPortInUse(t *testing.T) {
+ 	ln, _ := net.Listen("tcp", "127.0.0.1:0")
+ 	defer ln.Close()
+-	s, _, eng, m := build(t, okSchema)
++	_, _, eng, m := build(t, okSchema)
+ 	cfg := testConfig()
+ 	cfg.Addr = ln.Addr().String()
+ 	s2, err := server.New(server.Options{Config: cfg, Logger: applog.New(io.Discard), API: http.NewServeMux(), Auth: []*auth.Manager{m}, Engine: eng,
+@@ -255,7 +253,6 @@ func TestRunFailsOnPortInUse(t *testing.T) {
+ 	if err != nil {
+ 		t.Fatal(err)
+ 	}
+-	_ = s
+ 	if err := s2.Run(context.Background()); err == nil {
+ 		t.Fatal("포트 충돌은 에러여야 함")
+ 	}

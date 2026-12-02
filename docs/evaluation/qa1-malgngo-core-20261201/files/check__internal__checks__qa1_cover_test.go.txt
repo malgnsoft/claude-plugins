@@ -1,0 +1,84 @@
+package checks
+
+import (
+	"errors"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"testing"
+)
+
+func qaProve(sql string) string {
+	return proveColumn(tokenize(ParseStmts("-- name: X :many\n" + sql + "\n")[0].SQL), "memos", "user_id")
+}
+
+// 소유 증명: 별칭·스키마·ONLY·조인·UPDATE/DELETE 의 모양별 인정/거부를 고정한다(자기 조인은 QA1-34 knownbug).
+func TestQA1_OwnerProofShapes(t *testing.T) {
+	for _, s := range []string{
+		"SELECT id FROM memos WHERE user_id = $1", "SELECT id FROM memos WHERE id = $2 AND user_id = $1", "SELECT id FROM memos WHERE (id = $2) AND (user_id = $1)",
+		"SELECT m.id FROM memos m WHERE m.user_id = $1", "SELECT m.id FROM memos AS m WHERE m.user_id = sqlc.arg(user_id)", "SELECT id FROM public.memos WHERE memos.user_id = $1",
+		"UPDATE memos SET note = $3 WHERE id = $2 AND user_id = $1", "UPDATE memos AS m SET note = $3 WHERE m.id = $2 AND m.user_id = $1",
+		"UPDATE ONLY memos SET note = $3 WHERE user_id = $1 AND id = $2", "DELETE FROM memos WHERE user_id = $1 AND id = $2", "DELETE FROM memos m WHERE m.user_id = $1",
+		"SELECT m.id FROM memos m JOIN tags t ON t.memo_id = m.id WHERE m.user_id = $1", "SELECT id FROM memos WHERE user_id = @user_id", "SELECT id FROM memos WHERE $1 = user_id",
+	} {
+		if msg := qaProve(s); msg != "" {
+			t.Errorf("증명되어야 함: %q -> %s", s, msg)
+		}
+	}
+	for _, s := range []string{
+		"SELECT id FROM memos", "SELECT id FROM memos WHERE id = $1", "SELECT id FROM memos WHERE user_id = $1 OR id = $2", "SELECT id FROM memos WHERE NOT user_id = $1",
+		"SELECT id FROM memos WHERE user_id <> $1", "SELECT id FROM memos WHERE user_id > $1", "SELECT id FROM memos WHERE user_id = id", "SELECT id FROM memos WHERE user_id IS NOT NULL",
+		"SELECT id FROM memos WHERE id IN (SELECT id FROM memos WHERE user_id = $1)", "SELECT id FROM memos WHERE EXISTS (SELECT 1 FROM memos m2 WHERE m2.user_id = $1)",
+		"SELECT id FROM memos WHERE user_id = $1 UNION SELECT id FROM memos WHERE id = $2", "SELECT id FROM memos WHERE id = $2 UNION SELECT id FROM memos WHERE user_id = $1",
+		"SELECT id FROM tags WHERE user_id = $1", "SELECT m.id FROM memos m WHERE t.user_id = $1", "SELECT m.id FROM memos m JOIN tags t ON true WHERE user_id = $1",
+		"SELECT id FROM memos WHERE user_id = $1 OR true", "SELECT id FROM memos WHERE (user_id = $1 OR id = $2) AND note = $3", "UPDATE memos SET user_id = $1 WHERE id = $2",
+		"DELETE FROM memos WHERE id = $1", "WITH x AS (SELECT id FROM memos WHERE user_id = $1) SELECT id FROM memos", "SELECT id FROM memos WHERE CASE WHEN true THEN user_id = $1 ELSE true END",
+	} {
+		if msg := qaProve(s); msg == "" {
+			t.Errorf("증명되면 안 됨: %q", s)
+		}
+	}
+}
+
+func TestQA1_FormatTablesReadDirWalk(t *testing.T) {
+	vs := []Violation{{Check: "a", File: "f.go", Line: 3, Msg: "m1"}, {Check: "b", File: "g.go", Msg: "m2", Warn: true}}
+	if vs[0].String() != "[a] f.go:3: m1" || vs[1].String() != "[경고 b] g.go: m2" || strings.Count(Format(vs), "\n") != 2 || Format(nil) != "" {
+		t.Errorf("Format: %q", Format(vs))
+	}
+	tb := MigrationTables(map[string]string{"0001.sql": "CREATE TABLE memos(id bigint); create table if not exists public.tags (id int); CREATE TABLE core_x(id int);",
+		"0002.sql": "-- CREATE TABLE ghost(id int);\nSELECT 'create table inlit(id int)';"})
+	if !tb["memos"] || !tb["tags"] || len(tb) != 2 {
+		t.Errorf("MigrationTables: %v", tb)
+	}
+	dir := t.TempDir()
+	w := func(rel, s string) {
+		p := filepath.Join(dir, rel)
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(s), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, f := range []string{"q/a.sql", "q/b.txt", "q/sub/c.sql", "a/x.go", "a/x_test.go", "testdata/t.go", "_skip/s.go", ".claude/c.go", "node_modules/n.go", ".git/g.go", "sub/deep/d.go"} {
+		w(f, "x")
+	}
+	if got, err := readDir(filepath.Join(dir, "q"), ".sql"); err != nil || len(got) != 1 || got["a.sql"] != "x" {
+		t.Errorf("readDir: %v %v", got, err)
+	}
+	if _, err := readDir(filepath.Join(dir, "nope"), ".sql"); err == nil {
+		t.Error("없는 폴더")
+	}
+	var src, tst []string
+	_ = walkGo(dir, false, func(_, rel string) error { src = append(src, rel); return nil })
+	_ = walkGo(dir, true, func(_, rel string) error { tst = append(tst, rel); return nil })
+	sort.Strings(src)
+	if strings.Join(src, ",") != "a/x.go,sub/deep/d.go" || strings.Join(tst, ",") != "a/x_test.go" {
+		t.Errorf("walkGo: %v %v", src, tst)
+	}
+	stop := errors.New("stop")
+	if err := walkGo(dir, false, func(string, string) error { return stop }); !errors.Is(err, stop) {
+		t.Errorf("콜백 오류: %v", err)
+	}
+}

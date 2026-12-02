@@ -1,0 +1,13 @@
+// package github.com/hopegiver/malgngo-core/route
+const PolicyLogin = engine.PolicyLogin
+const PolicyOpen = engine.PolicyOpen
+func MaxBody(bytes int64) Option
+func NewRegistry(cfg config.Server, m Meta) *Registry
+func Status(code int) Option
+type Meta struct { Title string; Version string; CookieName string; UserID auth.IDKind }
+type NoContent = engine.NoContent
+type Option = engine.Option
+type PolicyInfo = engine.PolicyInfo
+type PolicyKind = engine.PolicyKind
+type Registry = engine.Registry
+type RouteInfo = engine.RouteInfo

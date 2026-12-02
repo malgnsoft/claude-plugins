@@ -1,0 +1,40 @@
+package config_test
+
+import (
+	"fmt"
+	"net/url"
+	"strings"
+	"testing"
+
+	"github.com/hopegiver/malgngo-core/config"
+)
+
+// 패닉 없음, 오류가 없으면 Check() 도 통과, 시크릿 원문이 오류·출력에 없음.
+func FuzzLoadServer(f *testing.F) {
+	f.Add("dev", "15s", "30s", "20s", "1048576", "10.0.0.0/8, 192.168.0.1", "Asia/Seoul", "secret-1")
+	f.Add("prod", "0s", "-5s", "999h", "-1", "::/0", "Local", "changeme")
+	f.Add("PROD", "1e3s", "1.5h", "20s", "1_000", "1.2.3.4/33", "../x", "password")
+	f.Add("prod", "15s", "30s", "20s", "99999999999999999999", "fe80::1%eth0", "asia/seoul", "x")
+	f.Fuzz(func(t *testing.T, env, rt, wt, reqT, maxBody, proxies, tz, pw string) {
+		pw = "Zq9!" + pw
+		l := config.FromMap(map[string]string{"APP_ENV": env, "APP_READ_TIMEOUT": rt, "APP_WRITE_TIMEOUT": wt, "APP_REQUEST_TIMEOUT": reqT,
+			"APP_MAX_BODY_BYTES": maxBody, "APP_TRUSTED_PROXIES": proxies, "APP_TIMEZONE": tz, "APP_DATABASE_URL": "postgres://u:" + url.QueryEscape(pw) + "@h/db"})
+		cfg := config.LoadServer(l)
+		_ = cfg.Location()
+		err := l.Err()
+		if err == nil {
+			if cerr := cfg.Check(); cerr != nil {
+				t.Fatalf("로더는 통과, Check 실패: %v", cerr)
+			}
+			if cfg.RequestTimeout >= cfg.WriteTimeout || cfg.ReadTimeout <= 0 || cfg.WriteTimeout <= 0 || cfg.MaxBodyBytes <= 0 || (cfg.Env == "prod" && !cfg.CookieSecure) {
+				t.Fatalf("불변식: %+v", cfg)
+			}
+		}
+		if len(pw) >= 8 {
+			out := fmt.Sprintf("%v %+v %#v %v", cfg, cfg, cfg, err)
+			if strings.Contains(out, pw) {
+				t.Fatalf("시크릿 노출: %q", out)
+			}
+		}
+	})
+}

@@ -1,0 +1,10 @@
+// package github.com/hopegiver/malgngo-core/clock
+func NewFake(t time.Time) *Fake
+func StartOfDay(c Clock, t time.Time) time.Time
+func WithZone(c Clock, loc *time.Location) Clock
+func Zone(c Clock) *time.Location
+method (*Fake) Advance(d time.Duration)
+method (*Fake) Now() time.Time
+type Clock interface { Now() time.Time }
+type Fake struct {  }
+var System Clock

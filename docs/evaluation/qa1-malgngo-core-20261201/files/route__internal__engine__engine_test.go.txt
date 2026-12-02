@@ -1,0 +1,977 @@
+package engine_test
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"reflect"
+	"sort"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/hopegiver/malgngo-core/applog"
+	"github.com/hopegiver/malgngo-core/auth"
+	"github.com/hopegiver/malgngo-core/clock"
+	"github.com/hopegiver/malgngo-core/config"
+	"github.com/hopegiver/malgngo-core/dbx/dbxtest"
+	"github.com/hopegiver/malgngo-core/errs"
+	"github.com/hopegiver/malgngo-core/page"
+	"github.com/hopegiver/malgngo-core/route"
+	"github.com/hopegiver/malgngo-core/route/internal/engine"
+	sqlcfake "github.com/hopegiver/malgngo-core/route/internal/engine/internal/db/sqlc"
+	"github.com/hopegiver/malgngo-core/route/me"
+	"github.com/hopegiver/malgngo-core/route/public"
+	"github.com/hopegiver/malgngo-core/route/routetest"
+	"github.com/hopegiver/malgngo-core/route/routetest/fake"
+)
+
+type Item struct {
+	ID    int64      `json:"id"`
+	Title string     `json:"title"`
+	At    time.Time  `json:"at"`
+	Opt   *time.Time `json:"opt"`
+}
+
+type CreateReq struct {
+	Title string   `json:"title" validate:"required,max=10"`
+	Kind  string   `json:"kind" validate:"oneof=a b"`
+	Mail  string   `json:"mail" validate:"email"`
+	Tags  []string `json:"tags" validate:"max=2"`
+}
+type GetReq struct {
+	ID int64 `path:"id"`
+}
+type ListReq struct {
+	page.Query
+	Q string `query:"q" validate:"max=5"`
+}
+type MixedReq struct {
+	ID    int64  `path:"id"`
+	Title string `json:"title" validate:"required"`
+	Dry   *bool  `query:"dry"`
+}
+
+type bad struct {
+	Any any `json:"any"`
+}
+type badReq struct{}
+
+func testServerCfg() config.Server {
+	c := config.ServerDefaults()
+	c.MaxBodyBytes = 256
+	return c
+}
+
+func newRegWith(cfg config.Server, kind auth.IDKind) *route.Registry {
+	return engine.New(engine.Config{Server: cfg, SkipLayoutCheck: true, ForbiddenPkgs: []string{"/routetest/fake"}, UserID: kind,
+		Title: "t", Version: "1"})
+}
+func newReg() *route.Registry { return newRegWith(testServerCfg(), auth.IDInt64) }
+
+func routes(reg *route.Registry) {
+	r := me.NewRouter(reg)
+	r.POST("/items", me.Handler[CreateReq, Item](func(ctx context.Context, s me.Session, in CreateReq) (Item, error) {
+		return Item{ID: 1, Title: in.Title}, nil
+	}))
+	r.GET("/items/{id}", me.Handler[GetReq, Item](func(ctx context.Context, s me.Session, in GetReq) (Item, error) {
+		switch in.ID {
+		case 404:
+			return Item{}, errs.NotFound
+		case 409:
+			return Item{}, errs.Wrap(errs.Conflict, "", errors.New("pg: secret detail"))
+		case 500:
+			return Item{}, errors.New("db password=hunter2")
+		case 999:
+			panic("boom")
+		case 503:
+			return Item{}, errs.New(errs.Unavailable, "")
+		case 504:
+			return Item{}, context.DeadlineExceeded
+		case 499:
+			return Item{}, context.Canceled
+		case 598:
+			return Item{}, errs.New(errs.Kind(200), "")
+		case 597:
+			panic(http.ErrAbortHandler)
+		}
+		return Item{ID: in.ID, Title: "t" + s.UserID}, nil
+	}))
+	r.GET("/items", me.Handler[ListReq, page.Page[Item]](func(ctx context.Context, s me.Session, in ListReq) (page.Page[Item], error) {
+		return page.Page[Item]{Items: []Item{{ID: int64(in.Size())}}}, nil
+	}))
+	r.PUT("/items/{id}", me.Handler[MixedReq, Item](func(ctx context.Context, s me.Session, in MixedReq) (Item, error) {
+		return Item{ID: in.ID, Title: in.Title}, nil
+	}))
+	r.DELETE("/items/{id}", me.Handler[GetReq, route.NoContent](func(ctx context.Context, s me.Session, in GetReq) (route.NoContent, error) {
+		return route.NoContent{}, nil
+	}))
+	r.POST("/items/{id}/touch", me.Handler[GetReq, Item](func(ctx context.Context, s me.Session, in GetReq) (Item, error) {
+		return Item{ID: in.ID}, nil
+	}), route.Status(200))
+	r.POST("/items/{id}/upload", me.Handler[MixedReq, route.NoContent](func(ctx context.Context, s me.Session, in MixedReq) (route.NoContent, error) {
+		return route.NoContent{}, nil
+	}), route.MaxBody(2000))
+	r.POST("/items/{id}/tiny", me.Handler[MixedReq, route.NoContent](func(ctx context.Context, s me.Session, in MixedReq) (route.NoContent, error) {
+		return route.NoContent{}, nil
+	}), route.MaxBody(40))
+	p := public.NewRouter(reg)
+	p.GET("/ping", public.Handler[struct{}, Item](func(ctx context.Context, s public.Session, in struct{}) (Item, error) {
+		return Item{Title: "pong"}, nil
+	}), public.Open())
+}
+
+type env struct {
+	h      http.Handler
+	cookie *http.Cookie
+	logs   *syncBuf
+}
+
+type syncBuf struct {
+	mu sync.Mutex
+	b  bytes.Buffer
+}
+
+func (s *syncBuf) Write(p []byte) (int, error) { s.mu.Lock(); defer s.mu.Unlock(); return s.b.Write(p) }
+func (s *syncBuf) String() string              { s.mu.Lock(); defer s.mu.Unlock(); return s.b.String() }
+
+func setupWith(t *testing.T, reg *route.Registry, uid string) env {
+	t.Helper()
+	h := routetest.Handler(t, reg)
+	eng := dbxtest.Engine(t, nil)
+	m, err := auth.NewManager(eng.Core(), clock.System, auth.Config{Kind: auth.KindUser})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sid, err := m.Issue(context.Background(), uid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	logs := &syncBuf{}
+	return env{h: applog.Access(applog.New(logs), nil)(m.Middleware(h)), cookie: m.Cookie(sid), logs: logs}
+}
+
+func setup(t *testing.T) env {
+	t.Helper()
+	reg := newReg()
+	routes(reg)
+	return setupWith(t, reg, "42")
+}
+
+func (e env) do(method, path, body string, auth bool) *httptest.ResponseRecorder {
+	return e.doCT(method, path, body, "application/json", auth)
+}
+
+func (e env) doCT(method, path, body, ct string, auth bool) *httptest.ResponseRecorder {
+	req := httptest.NewRequest(method, path, strings.NewReader(body))
+	if body != "" && ct != "" {
+		req.Header.Set("Content-Type", ct)
+	}
+	if auth {
+		req.AddCookie(e.cookie)
+	}
+	w := httptest.NewRecorder()
+	e.h.ServeHTTP(w, req)
+	return w
+}
+
+type envelope struct {
+	Code    string `json:"code"`
+	Message string `json:"message"`
+	Details *struct {
+		Fields []errs.Field `json:"fields"`
+		ReqID  string       `json:"request_id"`
+	} `json:"details"`
+}
+
+func decodeEnv(t *testing.T, w *httptest.ResponseRecorder) envelope {
+	t.Helper()
+	var e envelope
+	if err := json.Unmarshal(w.Body.Bytes(), &e); err != nil || e.Code == "" {
+		t.Fatalf("에러 봉투가 아님: %q (%v)", w.Body.String(), err)
+	}
+	return e
+}
+
+func TestStatusAndEnvelope(t *testing.T) {
+	e := setup(t)
+	cases := []struct {
+		name, method, path, body string
+		auth                     bool
+		status                   int
+		code                     string
+	}{
+		{"인증 없음 401", "GET", "/api/v1/me/items/1", "", false, 401, "unauthenticated"},
+		{"public 은 인증 없이 200", "GET", "/api/v1/public/ping", "", false, 200, ""},
+		{"GET 200", "GET", "/api/v1/me/items/1", "", true, 200, ""},
+		{"POST 201", "POST", "/api/v1/me/items", `{"title":"x","kind":"a","mail":"a@b.co"}`, true, 201, ""},
+		{"POST + route.Status(200)", "POST", "/api/v1/me/items/3/touch", "", true, 200, ""},
+		{"DELETE 204", "DELETE", "/api/v1/me/items/1", "", true, 204, ""},
+		{"NotFound 404", "GET", "/api/v1/me/items/404", "", true, 404, "not_found"},
+		{"Conflict 409", "GET", "/api/v1/me/items/409", "", true, 409, "conflict"},
+		{"알 수 없는 에러 500", "GET", "/api/v1/me/items/500", "", true, 500, "internal"},
+		{"패닉 복구 500", "GET", "/api/v1/me/items/999", "", true, 500, "internal"},
+		{"Unavailable 503", "GET", "/api/v1/me/items/503", "", true, 503, "unavailable"},
+		{"기한 초과 -> 503", "GET", "/api/v1/me/items/504", "", true, 503, "unavailable"},
+		{"취소 -> 499", "GET", "/api/v1/me/items/499", "", true, 499, "canceled"},
+		{"임의 Kind -> 500", "GET", "/api/v1/me/items/598", "", true, 500, "internal"},
+		{"경로 타입 오류 400", "GET", "/api/v1/me/items/abc", "", true, 400, "invalid"},
+		{"없는 경로 404 봉투", "GET", "/api/v1/me/nothing", "", true, 404, "not_found"},
+		{"메서드 불일치 405 봉투", "PATCH", "/api/v1/me/items/1", "", true, 405, "method_not_allowed"},
+		{"OPTIONS 는 405", "OPTIONS", "/api/v1/me/items", "", true, 405, "method_not_allowed"},
+		{"limit 상한", "GET", "/api/v1/me/items?limit=101", "", true, 400, "invalid"},
+		{"limit 정상", "GET", "/api/v1/me/items?limit=100", "", true, 200, ""},
+		{"limit 생략은 기본값", "GET", "/api/v1/me/items", "", true, 200, ""},
+	}
+	for _, c := range cases {
+		w := e.do(c.method, c.path, c.body, c.auth)
+		if w.Code != c.status {
+			t.Errorf("%s: 상태 %d, 기대 %d (%s)", c.name, w.Code, c.status, w.Body.String())
+			continue
+		}
+		if c.code != "" {
+			if got := decodeEnv(t, w); got.Code != c.code {
+				t.Errorf("%s: code=%s 기대 %s", c.name, got.Code, c.code)
+			}
+		}
+		if c.status == 204 && w.Body.Len() != 0 {
+			t.Errorf("%s: 204 본문 있음", c.name)
+		}
+	}
+	if w := e.do("PATCH", "/api/v1/me/items/1", "", true); w.Header().Get("Allow") == "" {
+		t.Error("405 에는 Allow 헤더가 있어야 함")
+	}
+	// page.Query 임베딩: 기본 크기·상한이 코어 상수대로 적용된다
+	var p page.Page[Item]
+	if err := json.Unmarshal(e.do("GET", "/api/v1/me/items", "", true).Body.Bytes(), &p); err != nil {
+		t.Fatalf("목록 응답이 JSON 이 아님: %v", err)
+	}
+	if len(p.Items) != 1 || p.Items[0].ID != page.DefaultLimit {
+		t.Errorf("생략한 limit 은 DefaultLimit: %+v", p)
+	}
+}
+
+func TestNoInternalLeak(t *testing.T) {
+	e := setup(t)
+	for _, p := range []string{"/api/v1/me/items/500", "/api/v1/me/items/409", "/api/v1/me/items/999", "/api/v1/me/items/598"} {
+		w := e.do("GET", p, "", true)
+		body := w.Body.String()
+		if strings.Contains(body, "hunter2") || strings.Contains(body, "secret detail") || strings.Contains(body, "boom") {
+			t.Errorf("%s 내부 문구 노출: %s", p, body)
+		}
+	}
+	// 5xx 는 모두 상관 ID 를 싣는다(503 포함)
+	for _, p := range []string{"/api/v1/me/items/500", "/api/v1/me/items/503", "/api/v1/me/items/504"} {
+		w := e.do("GET", p, "", true)
+		got := decodeEnv(t, w)
+		if got.Details == nil || got.Details.ReqID == "" || got.Details.ReqID != w.Header().Get("X-Request-ID") {
+			t.Errorf("%s: 5xx 에 상관 ID 가 없음: %s", p, w.Body.String())
+		}
+	}
+}
+
+func TestLoggingLevels(t *testing.T) {
+	e := setup(t)
+	e.do("GET", "/api/v1/me/items/499", "", true)
+	if out := e.logs.String(); strings.Contains(out, `"level":"ERROR"`) || !strings.Contains(out, `"status":499`) {
+		t.Fatalf("취소(499)는 서버 오류가 아니므로 ERROR 로그가 아니어야 함: %s", out)
+	}
+	e = setup(t)
+	e.do("GET", "/api/v1/me/items/500", "", true)
+	if out := e.logs.String(); !strings.Contains(out, `"level":"ERROR"`) || !strings.Contains(out, "hunter2") {
+		t.Fatalf("500 은 원인을 ERROR 로 기록(응답에는 없음): %s", out)
+	}
+	e = setup(t)
+	e.do("GET", "/api/v1/me/items/999", "", true)
+	if out := e.logs.String(); !strings.Contains(out, `"stack"`) || !strings.Contains(out, "panic: boom") || strings.Count(out, "\n") != 1 {
+		t.Fatalf("패닉은 스택과 함께 접근 로그 한 줄: %s", out)
+	}
+}
+
+func TestAbortHandlerPropagates(t *testing.T) {
+	e := setup(t)
+	defer func() {
+		if p := recover(); p != http.ErrAbortHandler {
+			t.Fatalf("http.ErrAbortHandler 는 삼키지 않고 다시 던져야 함: %v", p)
+		}
+		if !strings.Contains(e.logs.String(), `"request"`) {
+			t.Fatal("그래도 접근 로그 한 줄은 남아야 함")
+		}
+	}()
+	e.do("GET", "/api/v1/me/items/597", "", true)
+}
+
+func TestValidationDetails(t *testing.T) {
+	e := setup(t)
+	w := e.do("POST", "/api/v1/me/items", `{"title":"way too long title","kind":"z","mail":"nope","tags":["a","b","c"]}`, true)
+	if w.Code != 400 {
+		t.Fatal(w.Code, w.Body.String())
+	}
+	got := decodeEnv(t, w)
+	want := map[string]string{"title": "max", "kind": "oneof", "mail": "email", "tags": "max"}
+	for _, f := range got.Details.Fields {
+		if want[f.Field] != f.Rule {
+			t.Errorf("예상 밖 상세 %+v", f)
+		}
+		delete(want, f.Field)
+	}
+	if len(want) != 0 {
+		t.Errorf("누락된 필드 상세: %v", want)
+	}
+	w = e.do("POST", "/api/v1/me/items", `{"kind":"a","mail":"a@b.co"}`, true)
+	if got := decodeEnv(t, w); got.Details.Fields[0].Rule != "required" || got.Details.Fields[0].Field != "title" {
+		t.Errorf("required: %s", w.Body.String())
+	}
+}
+
+// ---- 감사 재현: 0 값이 검증을 건너뛰던 문제(C3·M1). 표 기반 ----
+
+type zeroInt struct {
+	N int `json:"n" validate:"min=1"`
+}
+type zeroStr struct {
+	S string `json:"s" validate:"min=3"`
+}
+type zeroOneof struct {
+	S string `json:"s" validate:"oneof=a b"`
+}
+type zeroMail struct {
+	S string `json:"s" validate:"email"`
+}
+type zeroUUID struct {
+	S string `json:"s" validate:"uuid"`
+}
+type zeroLen struct {
+	S string `json:"s" validate:"len=3"`
+}
+type zeroPtr struct {
+	P *int `json:"p" validate:"min=5"`
+}
+type zeroPtrReq struct {
+	P *int `json:"p" validate:"required,min=5"`
+}
+type zeroQuery struct {
+	N int `query:"n" validate:"min=1"`
+}
+type zeroSlice struct {
+	L []string `json:"l" validate:"min=1"`
+}
+type zeroOpt struct {
+	S string `json:"s" validate:"max=3"`
+	N int    `json:"n" validate:"max=3"`
+}
+
+func post[Req any](t *testing.T, path string, method string) env {
+	t.Helper()
+	reg := newReg()
+	r := me.NewRouter(reg)
+	h := me.Handler[Req, route.NoContent](func(context.Context, me.Session, Req) (route.NoContent, error) { return route.NoContent{}, nil })
+	if method == "GET" {
+		r.GET(path, h)
+	} else {
+		r.POST(path, h)
+	}
+	return setupWith(t, reg, "1")
+}
+
+func TestZeroValuesAreValidated(t *testing.T) {
+	cases := []struct {
+		name   string
+		reg    func(t *testing.T) env
+		method string
+		body   string
+		query  string
+		status int
+		rule   string
+	}{
+		{"int min=1, 0", func(t *testing.T) env { return post[zeroInt](t, "/z", "POST") }, "POST", `{"n":0}`, "", 400, "min"},
+		{"int min=1, 필드 생략(0)", func(t *testing.T) env { return post[zeroInt](t, "/z", "POST") }, "POST", `{}`, "", 400, "min"},
+		{"int min=1, 1", func(t *testing.T) env { return post[zeroInt](t, "/z", "POST") }, "POST", `{"n":1}`, "", 204, ""},
+		{"int min=1, -1", func(t *testing.T) env { return post[zeroInt](t, "/z", "POST") }, "POST", `{"n":-1}`, "", 400, "min"},
+		{"string min=3, 빈 문자열", func(t *testing.T) env { return post[zeroStr](t, "/z", "POST") }, "POST", `{"s":""}`, "", 400, "min"},
+		{"string min=3, 정상", func(t *testing.T) env { return post[zeroStr](t, "/z", "POST") }, "POST", `{"s":"abc"}`, "", 204, ""},
+		{"oneof, 빈 문자열", func(t *testing.T) env { return post[zeroOneof](t, "/z", "POST") }, "POST", `{"s":""}`, "", 400, "oneof"},
+		{"email, 빈 문자열", func(t *testing.T) env { return post[zeroMail](t, "/z", "POST") }, "POST", `{"s":""}`, "", 400, "email"},
+		{"uuid, 빈 문자열", func(t *testing.T) env { return post[zeroUUID](t, "/z", "POST") }, "POST", `{"s":""}`, "", 400, "uuid"},
+		{"len=3, 빈 문자열", func(t *testing.T) env { return post[zeroLen](t, "/z", "POST") }, "POST", `{"s":""}`, "", 400, "len"},
+		{"포인터 nil 은 규칙 건너뜀", func(t *testing.T) env { return post[zeroPtr](t, "/z", "POST") }, "POST", `{}`, "", 204, ""},
+		{"포인터가 0 을 가리키면 검증", func(t *testing.T) env { return post[zeroPtr](t, "/z", "POST") }, "POST", `{"p":0}`, "", 400, "min"},
+		{"포인터 required, nil", func(t *testing.T) env { return post[zeroPtrReq](t, "/z", "POST") }, "POST", `{}`, "", 400, "required"},
+		{"포인터 required, null", func(t *testing.T) env { return post[zeroPtrReq](t, "/z", "POST") }, "POST", `{"p":null}`, "", 400, "required"},
+		{"포인터 required, 5", func(t *testing.T) env { return post[zeroPtrReq](t, "/z", "POST") }, "POST", `{"p":5}`, "", 204, ""},
+		{"쿼리 n=0, min=1", func(t *testing.T) env { return post[zeroQuery](t, "/z", "GET") }, "GET", "", "n=0", 400, "min"},
+		{"쿼리 n 생략(0), min=1", func(t *testing.T) env { return post[zeroQuery](t, "/z", "GET") }, "GET", "", "", 400, "min"},
+		{"쿼리 n=2", func(t *testing.T) env { return post[zeroQuery](t, "/z", "GET") }, "GET", "", "n=2", 204, ""},
+		{"슬라이스 min=1, 생략", func(t *testing.T) env { return post[zeroSlice](t, "/z", "POST") }, "POST", `{}`, "", 400, "min"},
+		{"슬라이스 min=1, 빈 배열", func(t *testing.T) env { return post[zeroSlice](t, "/z", "POST") }, "POST", `{"l":[]}`, "", 400, "min"},
+		{"max 는 0 값을 막지 않음", func(t *testing.T) env { return post[zeroOpt](t, "/z", "POST") }, "POST", `{}`, "", 204, ""},
+	}
+	for _, c := range cases {
+		e := c.reg(t)
+		path := "/api/v1/me/z"
+		if c.query != "" {
+			path += "?" + c.query
+		}
+		w := e.do(c.method, path, c.body, true)
+		if w.Code != c.status {
+			t.Errorf("%s: 상태 %d 기대 %d (%s)", c.name, w.Code, c.status, w.Body.String())
+			continue
+		}
+		if c.rule != "" {
+			if got := decodeEnv(t, w); got.Details == nil || len(got.Details.Fields) == 0 || got.Details.Fields[0].Rule != c.rule {
+				t.Errorf("%s: 규칙 %s 기대: %s", c.name, c.rule, w.Body.String())
+			}
+		}
+	}
+}
+
+// ---- 감사 재현: JSON 해석 ----
+
+func TestJSONStrictness(t *testing.T) {
+	e := setup(t)
+	ok := `"title":"x","kind":"a","mail":"a@b.co"`
+	cases := []struct {
+		name, body, ct string
+		status         int
+		field          string
+	}{
+		{"정상", `{` + ok + `}`, "application/json", 201, ""},
+		{"charset=utf-8 허용", `{` + ok + `}`, "application/json; charset=utf-8", 201, ""},
+		{"대소문자 다른 키", `{"TITLE":"x","kind":"a","mail":"a@b.co"}`, "application/json", 400, "TITLE"},
+		{"대소문자 다른 키 2", `{"Title":"x","kind":"a","mail":"a@b.co"}`, "application/json", 400, "Title"},
+		{"중복 키", `{"title":"x","title":"y","kind":"a","mail":"a@b.co"}`, "application/json", 400, "title"},
+		{"모르는 필드", `{` + ok + `,"hacker":1}`, "application/json", 400, "hacker"},
+		{"뒤따르는 데이터", `{` + ok + `} {"a":1}`, "application/json", 400, ""},
+		{"깨진 JSON", `{bad`, "application/json", 400, ""},
+		{"배열 본문", `[1]`, "application/json", 400, ""},
+		{"타입 오류", `{"title":5,"kind":"a","mail":"a@b.co"}`, "application/json", 400, ""},
+		{"jsonx 미디어 타입", `{` + ok + `}`, "application/jsonx", 415, ""},
+		{"json 접두어 우회", `{` + ok + `}`, "application/json-patch+json", 415, ""},
+		{"text/plain", `{` + ok + `}`, "text/plain", 415, ""},
+		{"Content-Type 없음", `{` + ok + `}`, "", 415, ""},
+		{"charset latin1 거부", `{` + ok + `}`, "application/json; charset=latin1", 415, ""},
+		{"파싱 불가 Content-Type", `{` + ok + `}`, "application/json; =", 415, ""},
+	}
+	for _, c := range cases {
+		w := e.doCT("POST", "/api/v1/me/items", c.body, c.ct, true)
+		if w.Code != c.status {
+			t.Errorf("%s: 상태 %d 기대 %d (%s)", c.name, w.Code, c.status, w.Body.String())
+			continue
+		}
+		if c.field != "" {
+			if got := decodeEnv(t, w); got.Details == nil || got.Details.Fields[0].Field != c.field {
+				t.Errorf("%s: 필드 %q 기대: %s", c.name, c.field, w.Body.String())
+			}
+		}
+	}
+	big := `{"title":"` + strings.Repeat("x", 400) + `"}`
+	if w := e.do("POST", "/api/v1/me/items", big, true); w.Code != 413 || decodeEnv(t, w).Code != "payload_too_large" {
+		t.Errorf("본문 상한: %d %s", w.Code, w.Body.String())
+	}
+	if w := e.do("DELETE", "/api/v1/me/items/1", `{"x":1}`, true); w.Code != 400 {
+		t.Errorf("DELETE 본문 거부: %d", w.Code)
+	}
+	// 깊게 중첩된 본문은 CPU 를 쓰기 전에 거부
+	deep := strings.Repeat(`{"a":`, 200) + "1" + strings.Repeat("}", 200)
+	if w := e.do("POST", "/api/v1/me/items/1/upload", `{"title":`+deep+`}`, true); w.Code != 400 {
+		t.Errorf("깊은 중첩: %d", w.Code)
+	}
+}
+
+type nestedReq struct {
+	Inner struct {
+		A string `json:"a" validate:"required"`
+		B *struct {
+			C int `json:"c" validate:"min=1"`
+		} `json:"b"`
+	} `json:"inner"`
+	M map[string]struct {
+		X int `json:"x" validate:"min=1"`
+	} `json:"m"`
+}
+
+func TestNestedStrictnessAndValidation(t *testing.T) {
+	reg := newReg()
+	me.NewRouter(reg).POST("/n", me.Handler[nestedReq, route.NoContent](func(context.Context, me.Session, nestedReq) (route.NoContent, error) {
+		return route.NoContent{}, nil
+	}))
+	e := setupWith(t, reg, "1")
+	for name, c := range map[string]struct {
+		body   string
+		status int
+	}{
+		"정상":               {`{"inner":{"a":"x","b":{"c":1}},"m":{"k":{"x":1}}}`, 204},
+		"중첩 모르는 필드":        {`{"inner":{"a":"x","zzz":1}}`, 400},
+		"중첩 대소문자 키":        {`{"inner":{"A":"x"}}`, 400},
+		"중첩 중복 키":          {`{"inner":{"a":"x","a":"y"}}`, 400},
+		"포인터 구조체 안 0 값 검증": {`{"inner":{"a":"x","b":{"c":0}}}`, 400},
+		"map 값 안 구조체 검증":   {`{"inner":{"a":"x"},"m":{"k":{"x":0}}}`, 400},
+		"map 값 안 모르는 필드":   {`{"inner":{"a":"x"},"m":{"k":{"x":1,"q":2}}}`, 400},
+		"map 중복 키":         {`{"inner":{"a":"x"},"m":{"k":{"x":1},"k":{"x":1}}}`, 400},
+		"필수 누락":            {`{"inner":{}}`, 400},
+	} {
+		if w := e.do("POST", "/api/v1/me/n", c.body, true); w.Code != c.status {
+			t.Errorf("%s: %d 기대 %d (%s)", name, w.Code, c.status, w.Body)
+		}
+	}
+}
+
+func TestMixedTags(t *testing.T) {
+	e := setup(t)
+	w := e.do("PUT", "/api/v1/me/items/7?dry=true", `{"title":"hi"}`, true)
+	var it Item
+	if err := json.Unmarshal(w.Body.Bytes(), &it); err != nil {
+		t.Fatalf("응답이 JSON 이 아님: %v %s", err, w.Body)
+	}
+	if w.Code != 200 || it.ID != 7 || it.Title != "hi" {
+		t.Errorf("%d %s", w.Code, w.Body.String())
+	}
+	if w := e.do("PUT", "/api/v1/me/items/7", `{"id":9,"title":"hi"}`, true); w.Code != 400 {
+		t.Errorf("본문으로 path 필드 주입이 거부되어야 함: %d", w.Code)
+	}
+	if w := e.do("GET", "/api/v1/me/items?limit=1&limit=2", "", true); w.Code != 400 {
+		t.Errorf("같은 쿼리 파라미터 중복은 400: %d", w.Code)
+	}
+}
+
+// ---- 라우트 옵션 ----
+
+func TestRouteOptionsMaxBody(t *testing.T) {
+	e := setup(t)
+	body := func(n int) string { return `{"title":"` + strings.Repeat("x", n) + `"}` }
+	// 기본 상한 256: 300 바이트는 413, MaxBody(2000) 라우트는 통과, MaxBody(40) 라우트는 60 바이트에서 413
+	if w := e.do("POST", "/api/v1/me/items/1/upload", body(300), true); w.Code != 204 {
+		t.Errorf("상한을 올린 라우트: %d %s", w.Code, w.Body)
+	}
+	if w := e.do("POST", "/api/v1/me/items/1/upload", body(3000), true); w.Code != 413 {
+		t.Errorf("올린 상한도 넘으면 413: %d", w.Code)
+	}
+	if w := e.do("POST", "/api/v1/me/items/1/tiny", body(60), true); w.Code != 413 {
+		t.Errorf("상한을 내린 라우트: %d", w.Code)
+	}
+	if w := e.do("POST", "/api/v1/me/items/1/tiny", body(10), true); w.Code != 204 {
+		t.Errorf("내린 상한 안: %d", w.Code)
+	}
+	if w := e.do("POST", "/api/v1/me/items", body(300), true); w.Code != 413 {
+		t.Errorf("기본 상한: %d", w.Code)
+	}
+}
+
+// ---- 등록 위반(기동 실패) ----
+
+type recur struct {
+	Children []recur `json:"children"`
+}
+type recurReq struct {
+	R recur `json:"r"`
+}
+type DupBase struct {
+	X string `json:"x"`
+}
+type dupJSON struct { // 임베딩으로 평탄화되는 필드와 이름이 겹친다
+	DupBase
+	B string `json:"x"`
+}
+type dupCase struct {
+	A string `json:"name"`
+	B string `json:"Name"`
+}
+type mailInt struct {
+	N int `json:"n" validate:"email"`
+}
+type reqNumReq struct {
+	N int `json:"n" validate:"required"`
+}
+type minOnBool struct {
+	B bool `json:"b" validate:"min=1"`
+}
+type minGtMax struct {
+	N int `json:"n" validate:"min=5,max=1"`
+}
+type oneofBadNum struct {
+	N int `json:"n" validate:"oneof=1 x"`
+}
+type privEmbedReq struct {
+	privEmbed
+}
+type privEmbed struct{ fake.Row }
+type okReq struct{}
+
+type customJSON struct{ v string }
+
+func (c *customJSON) UnmarshalJSON(b []byte) error { c.v = string(b); return nil }
+
+type customJSONReq struct {
+	V customJSON `json:"v"`
+}
+type customText string
+
+func (c *customText) UnmarshalText(b []byte) error { *c = customText(b); return nil }
+
+type customTextQuery struct {
+	V customText `query:"v"`
+}
+type anyReq struct {
+	V any `json:"v"`
+}
+type funcReq struct {
+	F func() `json:"f"`
+}
+type nestedNoTag struct {
+	In struct{ A string } `json:"in"`
+}
+
+type badResp1 struct {
+	Emb fake.Row `json:"emb"`
+}
+type embResp struct {
+	fake.Row
+	X int `json:"x"`
+}
+type privEmbResp struct {
+	privEmbed
+	X int `json:"x"`
+}
+type defined fake.Row
+type marshalerResp struct {
+	T customMarshal `json:"t"`
+}
+type customMarshal struct{}
+
+func (customMarshal) MarshalJSON() ([]byte, error) { return []byte(`"x"`), nil }
+
+type funcResp struct {
+	F func() `json:"f"`
+}
+type chanResp struct {
+	C chan int `json:"c"`
+}
+type complexResp struct {
+	C complex128 `json:"c"`
+}
+type noTagResp struct{ Name string }
+type camelResp struct {
+	UserName string `json:"userName"`
+}
+type recurResp struct {
+	Next *recurResp `json:"next"`
+}
+type sliceMapResp struct {
+	M map[string][]fake.Row `json:"m"`
+}
+type nonStrKeyResp struct {
+	M map[int]string `json:"m"`
+}
+
+func hnd[Req, Resp any]() me.Handler[Req, Resp] {
+	return func(context.Context, me.Session, Req) (Resp, error) { var r Resp; return r, nil }
+}
+
+func TestRegistrationViolations(t *testing.T) {
+	cases := map[string]func(reg *route.Registry){
+		"any 필드 응답": func(reg *route.Registry) { me.NewRouter(reg).GET("/a", hnd[okReq, bad]()) },
+		"금지 패키지 타입(슬라이스·맵·제네릭 안)": func(reg *route.Registry) {
+			me.NewRouter(reg).GET("/b", hnd[okReq, page.Page[map[string][]fake.Row]]())
+		},
+		"금지 패키지 타입을 직접 반환":      func(reg *route.Registry) { me.NewRouter(reg).GET("/b2", hnd[okReq, fake.Row]()) },
+		"금지 패키지 타입 필드":          func(reg *route.Registry) { me.NewRouter(reg).GET("/b3", hnd[okReq, badResp1]()) },
+		"정의 타입 type X fake.Row": func(reg *route.Registry) { me.NewRouter(reg).GET("/b4", hnd[okReq, defined]()) },
+		"응답 임베딩(공개)":            func(reg *route.Registry) { me.NewRouter(reg).GET("/b5", hnd[okReq, embResp]()) },
+		"응답 임베딩(비공개)":           func(reg *route.Registry) { me.NewRouter(reg).GET("/b6", hnd[okReq, privEmbResp]()) },
+		"Marshaler 구현 타입":       func(reg *route.Registry) { me.NewRouter(reg).GET("/b7", hnd[okReq, marshalerResp]()) },
+		"func 필드 응답":            func(reg *route.Registry) { me.NewRouter(reg).GET("/b8", hnd[okReq, funcResp]()) },
+		"chan 필드 응답":            func(reg *route.Registry) { me.NewRouter(reg).GET("/b9", hnd[okReq, chanResp]()) },
+		"complex 필드 응답":         func(reg *route.Registry) { me.NewRouter(reg).GET("/b10", hnd[okReq, complexResp]()) },
+		"json 태그 없는 응답 필드":      func(reg *route.Registry) { me.NewRouter(reg).GET("/b11", hnd[okReq, noTagResp]()) },
+		"camelCase 응답 필드":       func(reg *route.Registry) { me.NewRouter(reg).GET("/b12", hnd[okReq, camelResp]()) },
+		"재귀 응답 타입":              func(reg *route.Registry) { me.NewRouter(reg).GET("/b14", hnd[okReq, recurResp]()) },
+		"숫자 키 map 응답":           func(reg *route.Registry) { me.NewRouter(reg).GET("/b15", hnd[okReq, nonStrKeyResp]()) },
+		"map 안 금지 타입":           func(reg *route.Registry) { me.NewRouter(reg).GET("/b16", hnd[okReq, sliceMapResp]()) },
+		"태그 없는 필드": func(reg *route.Registry) {
+			type r struct{ A string }
+			me.NewRouter(reg).GET("/c", hnd[r, Item]())
+		},
+		"허용 목록 밖 검증 태그": func(reg *route.Registry) {
+			type r struct {
+				A string `json:"a" validate:"required,regexp=x"`
+			}
+			me.NewRouter(reg).POST("/d", hnd[r, Item]())
+		},
+		"경로 변수에 path 필드 없음": func(reg *route.Registry) { me.NewRouter(reg).GET("/e/{id}", hnd[okReq, Item]()) },
+		"path 필드가 경로에 없음":   func(reg *route.Registry) { me.NewRouter(reg).GET("/e2", hnd[GetReq, Item]()) },
+		"public 정책 제로 값": func(reg *route.Registry) {
+			public.NewRouter(reg).GET("/f", public.Handler[okReq, Item](func(context.Context, public.Session, okReq) (Item, error) { return Item{}, nil }), public.Policy{})
+		},
+		"중복 패턴": func(reg *route.Registry) {
+			me.NewRouter(reg).GET("/g", hnd[okReq, Item]())
+			me.NewRouter(reg).GET("/g", hnd[okReq, Item]())
+		},
+		"재귀 요청 타입":              func(reg *route.Registry) { me.NewRouter(reg).POST("/h", hnd[recurReq, Item]()) },
+		"같은 json 이름 두 필드":       func(reg *route.Registry) { me.NewRouter(reg).POST("/i", hnd[dupJSON, Item]()) },
+		"대소문자만 다른 json 이름":      func(reg *route.Registry) { me.NewRouter(reg).POST("/i2", hnd[dupCase, Item]()) },
+		"email 을 int 에":         func(reg *route.Registry) { me.NewRouter(reg).POST("/j", hnd[mailInt, Item]()) },
+		"required 를 비포인터 int 에": func(reg *route.Registry) { me.NewRouter(reg).POST("/k", hnd[reqNumReq, Item]()) },
+		"min 을 bool 에":          func(reg *route.Registry) { me.NewRouter(reg).POST("/l", hnd[minOnBool, Item]()) },
+		"min > max":             func(reg *route.Registry) { me.NewRouter(reg).POST("/m", hnd[minGtMax, Item]()) },
+		"숫자 oneof 에 숫자가 아닌 값":   func(reg *route.Registry) { me.NewRouter(reg).POST("/n", hnd[oneofBadNum, Item]()) },
+		"요청 비공개 임베딩":            func(reg *route.Registry) { me.NewRouter(reg).POST("/o", hnd[privEmbedReq, Item]()) },
+		"UnmarshalJSON 요청 타입":   func(reg *route.Registry) { me.NewRouter(reg).POST("/p", hnd[customJSONReq, Item]()) },
+		"UnmarshalText 쿼리 타입":   func(reg *route.Registry) { me.NewRouter(reg).GET("/q", hnd[customTextQuery, Item]()) },
+		"any 요청 필드":             func(reg *route.Registry) { me.NewRouter(reg).POST("/r", hnd[anyReq, Item]()) },
+		"func 요청 필드":            func(reg *route.Registry) { me.NewRouter(reg).POST("/s", hnd[funcReq, Item]()) },
+		"중첩 구조체의 json 태그 없는 필드": func(reg *route.Registry) { me.NewRouter(reg).POST("/t", hnd[nestedNoTag, Item]()) },
+		"Status 허용 밖 코드":        func(reg *route.Registry) { me.NewRouter(reg).GET("/u", hnd[okReq, Item](), route.Status(204)) },
+		"Status 와 NoContent": func(reg *route.Registry) {
+			me.NewRouter(reg).GET("/v", hnd[okReq, route.NoContent](), route.Status(200))
+		},
+		"MaxBody 0":  func(reg *route.Registry) { me.NewRouter(reg).POST("/w", hnd[okReq, Item](), route.MaxBody(0)) },
+		"MaxBody 과대": func(reg *route.Registry) { me.NewRouter(reg).POST("/x", hnd[okReq, Item](), route.MaxBody(1<<40)) },
+		"옵션 중복": func(reg *route.Registry) {
+			me.NewRouter(reg).POST("/y", hnd[okReq, Item](), route.Status(200), route.Status(201))
+		},
+		"빈 옵션": func(reg *route.Registry) { me.NewRouter(reg).POST("/y2", hnd[okReq, Item](), route.Option{}) },
+	}
+	names := make([]string, 0, len(cases))
+	for n := range cases {
+		names = append(names, n)
+	}
+	sort.Strings(names)
+	for _, name := range names {
+		reg := newReg()
+		cases[name](reg)
+		if _, err := routetest.HandlerErr(reg); err == nil {
+			t.Errorf("%s: 기동 실패여야 함", name)
+		} else if testing.Verbose() {
+			t.Logf("%s => %v", name, strings.ReplaceAll(err.Error(), "\n", " | "))
+		}
+	}
+	reg := newReg()
+	routes(reg)
+	if _, err := routetest.HandlerErr(reg); err != nil {
+		t.Errorf("정상 라우트가 거부됨: %v", err)
+	}
+}
+
+// 재귀 요청 타입이 등록에서 프로세스를 죽이던 문제(감사 M2): 시간 안에 에러로 끝나야 한다.
+func TestRecursiveRequestRejectedQuickly(t *testing.T) {
+	done := make(chan error, 1)
+	go func() {
+		reg := newReg()
+		me.NewRouter(reg).POST("/h", hnd[recurReq, Item]())
+		done <- reg.Err()
+	}()
+	select {
+	case err := <-done:
+		if err == nil || !strings.Contains(err.Error(), "재귀") {
+			t.Fatalf("재귀 타입 거부 에러: %v", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("재귀 요청 타입 등록이 끝나지 않음")
+	}
+}
+
+// ForbiddenPkgs 를 비워도(설정을 빠뜨려도) 표준 sqlc 경로의 타입은 항상 거부된다(fail-closed).
+func TestDefaultForbiddenPackageAlwaysApplies(t *testing.T) {
+	type holder struct {
+		Row sqlcfake.Row `json:"row"`
+	}
+	reg := engine.New(engine.Config{Server: testServerCfg(), SkipLayoutCheck: true, UserID: auth.IDInt64}) // ForbiddenPkgs 비움
+	me.NewRouter(reg).GET("/x", hnd[okReq, holder]())
+	me.NewRouter(reg).GET("/y", hnd[okReq, sqlcfake.Row]())
+	me.NewRouter(reg).GET("/z", hnd[okReq, page.Page[sqlcfake.Row]]())
+	err := reg.Err()
+	if err == nil {
+		t.Fatal("표준 sqlc 경로는 기본으로 금지되어야 함")
+	}
+	for _, p := range []string{"/x", "/y", "/z"} {
+		if !strings.Contains(err.Error(), p) || !strings.Contains(err.Error(), "금지된 패키지") {
+			t.Errorf("%s: 금지 패키지 에러가 없음: %v", p, err)
+		}
+	}
+}
+
+func TestLayoutCheckEnforced(t *testing.T) {
+	reg := engine.New(engine.Config{Server: testServerCfg(), UserID: auth.IDInt64}) // 폴더 검사 켬
+	routes(reg)
+	err := reg.Err()
+	if err == nil || !strings.Contains(err.Error(), "api/<대상>/<자원>") {
+		t.Fatalf("api 폴더 밖 등록이 거부되어야 함: %v", err)
+	}
+}
+
+func TestRegistryConfigValidated(t *testing.T) {
+	for name, mut := range map[string]func(*engine.Config){
+		"ID 종류 미선언":        func(c *engine.Config) { c.UserID = 0 },
+		"서버 타임아웃 0":        func(c *engine.Config) { c.Server.WriteTimeout = 0 },
+		"요청 기한 >= 쓰기 타임아웃": func(c *engine.Config) { c.Server.RequestTimeout = c.Server.WriteTimeout },
+	} {
+		c := engine.Config{Server: testServerCfg(), SkipLayoutCheck: true, UserID: auth.IDInt64}
+		mut(&c)
+		if engine.New(c).Err() == nil {
+			t.Errorf("%s: 거부되어야 함", name)
+		}
+	}
+}
+
+// 공개 표면: *route.Registry 의 공개 메서드는 읽기 전용 셋뿐이다(Handler·Fail·Handle 같은 우회 가능한 표면 없음).
+func TestRegistryPublicSurface(t *testing.T) {
+	var got []string
+	ty := reflect.TypeFor[*route.Registry]()
+	for i := 0; i < ty.NumMethod(); i++ {
+		got = append(got, ty.Method(i).Name)
+	}
+	sort.Strings(got)
+	if strings.Join(got, ",") != "Err,OpenAPI,Routes" {
+		t.Fatalf("Registry 공개 메서드: %v", got)
+	}
+}
+
+func TestBuildTwiceDoesNotPanic(t *testing.T) {
+	reg := newReg()
+	routes(reg)
+	h1, err1 := routetest.HandlerErr(reg)
+	h2, err2 := routetest.HandlerErr(reg)
+	if err1 != nil || err2 != nil || h1 == nil || h2 == nil {
+		t.Fatal(err1, err2)
+	}
+}
+
+func TestRequestTimeoutWired(t *testing.T) {
+	cfg := testServerCfg()
+	cfg.RequestTimeout = 80 * time.Millisecond
+	reg := newRegWith(cfg, auth.IDInt64)
+	var deadlineSet bool
+	me.NewRouter(reg).GET("/slow", me.Handler[okReq, Item](func(ctx context.Context, s me.Session, in okReq) (Item, error) {
+		_, deadlineSet = ctx.Deadline()
+		<-ctx.Done()
+		return Item{}, ctx.Err()
+	}))
+	e := setupWith(t, reg, "1")
+	start := time.Now()
+	w := e.do("GET", "/api/v1/me/slow", "", true)
+	if !deadlineSet || w.Code != 503 || time.Since(start) > 2*time.Second {
+		t.Fatalf("config.Server.RequestTimeout 이 요청 컨텍스트에 배선되어야 함(감사: 미배선): set=%v code=%d", deadlineSet, w.Code)
+	}
+}
+
+func TestUserIDKindDeclared(t *testing.T) {
+	build := func(kind auth.IDKind, uid string) env {
+		reg := newRegWith(testServerCfg(), kind)
+		me.NewRouter(reg).GET("/who", me.Handler[okReq, Item](func(ctx context.Context, s me.Session, in okReq) (Item, error) {
+			if kind == auth.IDInt64 {
+				return Item{ID: s.UserInt64()}, nil
+			}
+			return Item{Title: s.UserID}, nil
+		}))
+		public.NewRouter(reg).GET("/pw", public.Handler[okReq, Item](func(ctx context.Context, s public.Session, in okReq) (Item, error) {
+			return Item{Title: map[bool]string{true: "in", false: "out"}[s.LoggedIn()]}, nil
+		}), public.Open())
+		return setupWith(t, reg, uid)
+	}
+	e := build(auth.IDInt64, "42")
+	if w := e.do("GET", "/api/v1/me/who", "", true); w.Code != 200 || !strings.Contains(w.Body.String(), `"id":42`) {
+		t.Errorf("정수 ID: %d %s", w.Code, w.Body)
+	}
+	for _, bad := range []string{"abc", "+5", "007", "0", "-1"} {
+		e := build(auth.IDInt64, bad)
+		w := e.do("GET", "/api/v1/me/who", "", true)
+		if w.Code != 401 {
+			t.Errorf("Int64 앱에서 세션 ID %q 는 핸들러에 닿기 전에 401 (조용히 0 이 되면 안 됨): %d", bad, w.Code)
+		}
+		if w := e.do("GET", "/api/v1/public/pw", "", true); w.Code != 200 || !strings.Contains(w.Body.String(), "out") {
+			t.Errorf("public 에서는 해석 불가 ID 를 익명으로: %d %s", w.Code, w.Body)
+		}
+	}
+	e = build(auth.IDString, "u-abc")
+	if w := e.do("GET", "/api/v1/me/who", "", true); w.Code != 200 || !strings.Contains(w.Body.String(), "u-abc") {
+		t.Errorf("문자열 ID 앱: %d %s", w.Code, w.Body)
+	}
+	// 문자열 앱에서 UserInt64() 를 부르면 조용한 0 이 아니라 패닉(복구되어 500)
+	reg := newRegWith(testServerCfg(), auth.IDString)
+	me.NewRouter(reg).GET("/oops", me.Handler[okReq, Item](func(ctx context.Context, s me.Session, in okReq) (Item, error) {
+		return Item{ID: s.UserInt64()}, nil
+	}))
+	e = setupWith(t, reg, "5")
+	if w := e.do("GET", "/api/v1/me/oops", "", true); w.Code != 500 {
+		t.Errorf("문자열 앱의 UserInt64 는 500: %d", w.Code)
+	}
+}
+
+func TestRequestID(t *testing.T) {
+	e := setup(t)
+	w1, w2 := e.do("GET", "/api/v1/public/ping", "", false), e.do("GET", "/api/v1/public/ping", "", false)
+	if w1.Header().Get("X-Request-ID") == "" || w1.Header().Get("X-Request-ID") == w2.Header().Get("X-Request-ID") {
+		t.Error("요청마다 다른 상관 ID 가 있어야 함")
+	}
+}
+
+func TestOpenAPIDeterministicAndValid(t *testing.T) {
+	gen := func() []byte {
+		reg := newReg()
+		routes(reg) // deps 없이 등록만
+		b, err := reg.OpenAPI()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return b
+	}
+	a, b := gen(), gen()
+	if !bytes.Equal(a, b) {
+		t.Fatal("OpenAPI 출력이 결정적이지 않음")
+	}
+	var doc map[string]any
+	if err := json.Unmarshal(a, &doc); err != nil {
+		t.Fatal(err)
+	}
+	s := string(a)
+	for _, want := range []string{`"maxLength": 10`, `"enum"`, `"format": "email"`, `"maximum": 100`, `"in": "path"`, `"in": "query"`,
+		`"cookieAuth"`, `"/api/v1/public/ping"`, `"204"`, `"maxItems": 2`, `"date-time"`, `"nullable": true`, `"name": "cursor"`, `"name": "limit"`} {
+		if !strings.Contains(s, want) {
+			t.Errorf("OpenAPI 에 %s 없음", want)
+		}
+	}
+	if strings.Contains(s, `"hacker"`) || strings.Contains(s, `"F0"`) {
+		t.Error("내부 이름 노출")
+	}
+	// route.Status(200) 가 OpenAPI 에도 반영된다
+	var d struct {
+		Paths map[string]map[string]struct {
+			Responses map[string]any `json:"responses"`
+		} `json:"paths"`
+	}
+	if err := json.Unmarshal(a, &d); err != nil {
+		t.Fatalf("OpenAPI 가 JSON 이 아님: %v", err)
+	}
+	if _, ok := d.Paths["/api/v1/me/items/{id}/touch"]["post"].Responses["200"]; !ok {
+		t.Error("route.Status(200) 가 OpenAPI 응답 코드에 반영되어야 함")
+	}
+}
+
+func TestRouteInfoPolicyStruct(t *testing.T) {
+	reg := newReg()
+	routes(reg)
+	var login, open int
+	for _, ri := range reg.Routes() {
+		switch ri.Policy.Kind {
+		case route.PolicyLogin:
+			login++
+			if ri.Target != "me" {
+				t.Errorf("login 정책은 me: %+v", ri)
+			}
+		case route.PolicyOpen:
+			open++
+			if ri.Target != "public" {
+				t.Errorf("open 정책은 public: %+v", ri)
+			}
+		default:
+			t.Errorf("정책 종류가 비어 있음: %+v", ri)
+		}
+	}
+	if login == 0 || open != 1 {
+		t.Fatal(login, open)
+	}
+}

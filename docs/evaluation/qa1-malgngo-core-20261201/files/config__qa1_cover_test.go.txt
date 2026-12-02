@@ -1,0 +1,225 @@
+package config_test
+
+// QA-1: 기본값·허용 범위 경계·시크릿 출력 경로·신뢰 프록시·시간대 설정을 고정한다.
+
+import (
+	"encoding/json"
+	"fmt"
+	"log/slog"
+	"reflect"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/hopegiver/malgngo-core/config"
+)
+
+func qaLoad(kv ...string) (config.Server, error) {
+	m := map[string]string{"APP_DATABASE_URL": "postgres://u:p@h/db"}
+	for i := 0; i+1 < len(kv); i += 2 {
+		m[kv[i]] = kv[i+1]
+	}
+	l := config.FromMap(m)
+	s := config.LoadServer(l)
+	return s, l.Err()
+}
+
+func TestQA1_ServerDefaultsPinned(t *testing.T) {
+	sec, min := time.Second, time.Minute
+	want := config.Server{
+		Env: "dev", Addr: ":8080", CookieSecure: true,
+		ReadTimeout: 15 * sec, WriteTimeout: 30 * sec, IdleTimeout: 60 * sec, HeaderTimeout: 5 * sec, RequestTimeout: 20 * sec, ShutdownGrace: 15 * sec,
+		MaxBodyBytes: 1 << 20, MaxHeaderBytes: 32 << 10, SessionIdle: 30 * min, SessionMax: 12 * time.Hour,
+		DBMaxConns: 10, DBStatementTimeout: 10 * sec, Timezone: "Asia/Seoul",
+	}
+	if d := config.ServerDefaults(); !reflect.DeepEqual(d, want) {
+		t.Errorf("기본값이 바뀜:\n got %+v\nwant %+v", d, want)
+	}
+	if err := config.ServerDefaults().Check(); err != nil {
+		t.Errorf("기본값 검증: %v", err)
+	}
+	l := config.FromMap(map[string]string{})
+	s := config.LoadServer(l)
+	s.DatabaseURL = config.Secret{}
+	if !reflect.DeepEqual(s, want) {
+		t.Errorf("LoadServer 기본값: %+v", s)
+	}
+	if err := l.Err(); err == nil || !strings.Contains(err.Error(), "APP_DATABASE_URL") {
+		t.Errorf("DB URL 필수: %v", err)
+	}
+}
+
+func TestQA1_BoundsExact(t *testing.T) {
+	for _, c := range []struct {
+		key, max, over string
+		with           []string
+	}{
+		{"APP_READ_TIMEOUT", "10m", "10m1s", nil}, {"APP_WRITE_TIMEOUT", "10m", "10m1s", nil}, {"APP_IDLE_TIMEOUT", "10m", "10m1s", nil},
+		{"APP_HEADER_TIMEOUT", "1m", "1m1s", []string{"APP_READ_TIMEOUT", "5m"}}, {"APP_SHUTDOWN_GRACE", "5m", "5m1s", nil},
+		{"APP_DB_STATEMENT_TIMEOUT", "10m", "10m1s", nil}, {"APP_SESSION_IDLE", "720h", "720h1s", []string{"APP_SESSION_MAX", "2160h"}},
+		{"APP_SESSION_MAX", "2160h", "2160h1s", nil},
+	} {
+		if _, err := qaLoad(append([]string{c.key, c.max}, c.with...)...); err != nil {
+			t.Errorf("%s=%s(상한)은 수락: %v", c.key, c.max, err)
+		}
+		for _, bad := range []string{c.over, "0s", "-1s", "0"} {
+			if _, err := qaLoad(append([]string{c.key, bad}, c.with...)...); err == nil || !strings.Contains(err.Error(), c.key) {
+				t.Errorf("%s=%s 는 거부: %v", c.key, bad, err)
+			}
+		}
+	}
+	if _, err := qaLoad("APP_REQUEST_TIMEOUT", "0s"); err == nil || !strings.Contains(err.Error(), "APP_REQUEST_TIMEOUT") {
+		t.Errorf("요청 기한 0: %v", err)
+	}
+	// 가장 작은 양수(1ns)도 "0 초과" 이므로 수락한다.
+	if s, err := qaLoad("APP_READ_TIMEOUT", "1ns", "APP_HEADER_TIMEOUT", "1ns", "APP_SESSION_IDLE", "1ns", "APP_DB_STATEMENT_TIMEOUT", "1ns"); err != nil || s.ReadTimeout != 1 {
+		t.Errorf("1ns: %v", err)
+	}
+	for _, c := range []struct {
+		kv []string
+		ok bool
+	}{
+		{[]string{"APP_DB_MAX_CONNS", "0"}, false}, {[]string{"APP_DB_MAX_CONNS", "1"}, true}, {[]string{"APP_DB_MAX_CONNS", "1000"}, true}, {[]string{"APP_DB_MAX_CONNS", "1001"}, false},
+		{[]string{"APP_DB_READ_CONNS", "-1"}, false}, {[]string{"APP_DB_READ_CONNS", "0"}, true}, {[]string{"APP_DB_READ_CONNS", "1"}, true},
+		{[]string{"APP_DB_READ_CONNS", "9"}, true}, {[]string{"APP_DB_READ_CONNS", "10"}, false},
+		{[]string{"APP_MAX_BODY_BYTES", "0"}, false}, {[]string{"APP_MAX_BODY_BYTES", "1"}, true}, {[]string{"APP_MAX_BODY_BYTES", "1073741824"}, true}, {[]string{"APP_MAX_BODY_BYTES", "1073741825"}, false},
+		{[]string{"APP_MAX_HEADER_BYTES", "4095"}, false}, {[]string{"APP_MAX_HEADER_BYTES", "4096"}, true}, {[]string{"APP_MAX_HEADER_BYTES", "1048576"}, true}, {[]string{"APP_MAX_HEADER_BYTES", "1048577"}, false},
+		{[]string{"APP_REQUEST_TIMEOUT", "29s"}, true}, {[]string{"APP_REQUEST_TIMEOUT", "30s"}, false}, {[]string{"APP_REQUEST_TIMEOUT", "31s"}, false},
+		{[]string{"APP_HEADER_TIMEOUT", "15s"}, true}, {[]string{"APP_HEADER_TIMEOUT", "16s"}, false},
+		{[]string{"APP_SESSION_IDLE", "12h", "APP_SESSION_MAX", "12h"}, true}, {[]string{"APP_SESSION_IDLE", "12h1s", "APP_SESSION_MAX", "12h"}, false},
+		{[]string{"APP_ENV", "test"}, true}, {[]string{"APP_ENV", "prod"}, true}, {[]string{"APP_ENV", "PROD"}, false}, {[]string{"APP_ENV", "production"}, false}, {[]string{"APP_ENV", " prod"}, false},
+		{[]string{"APP_ENV", "prod", "APP_COOKIE_SECURE", "false"}, false}, {[]string{"APP_ENV", "dev", "APP_COOKIE_SECURE", "false"}, true},
+		{[]string{"APP_TIMEZONE", "UTC"}, true}, {[]string{"APP_TIMEZONE", "Local"}, false}, {[]string{"APP_TIMEZONE", "Mars/Base"}, false},
+		{[]string{"APP_DB_MAX_CONNS", "ten"}, false}, {[]string{"APP_READ_TIMEOUT", "fast"}, false}, {[]string{"APP_COOKIE_SECURE", "sometimes"}, false}, {[]string{"APP_MAX_BODY_BYTES", "1MB"}, false},
+	} {
+		if _, err := qaLoad(c.kv...); (err == nil) != c.ok {
+			t.Errorf("%v: 기대 ok=%v err=%v", c.kv, c.ok, err)
+		}
+	}
+	if l := (config.Server{}).Location(); l.String() != "Asia/Seoul" {
+		t.Errorf("빈 Timezone 은 기본 시간대: %v", l)
+	}
+	if l := (config.Server{Timezone: "Mars/Base"}).Location(); l != time.UTC {
+		t.Errorf("검증 안 된 이름은 UTC: %v", l)
+	}
+	s := config.ServerDefaults()
+	s.Timezone = ""
+	if err := s.Check(); err != nil {
+		t.Errorf("빈 Timezone 리터럴: %v", err)
+	}
+}
+
+func TestQA1_LoaderSemantics(t *testing.T) {
+	l := config.FromMap(map[string]string{"SET": "v", "EMPTY": "", "SP": " "})
+	for k, want := range map[string]string{"SET": "v", "EMPTY": "def", "UNSET": "def", "SP": " "} {
+		if got := l.String(k, "def"); got != want {
+			t.Errorf("String(%s)=%q 기대 %q", k, got, want)
+		}
+	}
+	if v := l.RequiredString("SET"); v != "v" || l.Err() != nil || l.Int("NOINT", 7) != 7 || l.Err() != nil || l.Duration("NOD", 3) != 3 || !l.Bool("NOB", true) {
+		t.Errorf("있는 필수 값·없는 값의 기본값: %v", l.Err())
+	}
+	l = config.FromMap(map[string]string{"B": "maybe", "E": "", "I": "x", "D": "y"})
+	l.RequiredString("MISSING")
+	l.RequiredString("E")
+	if !l.Bool("B", true) || l.Int("I", 5) != 5 || l.Duration("D", 9) != 9 {
+		t.Error("형식 오류는 기본값")
+	}
+	l.Failf("PROJECT %d", 1)
+	err := l.Err()
+	for _, want := range []string{"MISSING", "E: 필수", "B: 불리언", "I: 정수", "D: 기간", "PROJECT 1"} {
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%q 누락: %v", want, err)
+		}
+	}
+}
+
+func TestQA1_SecretAllSinks(t *testing.T) {
+	const raw = "RAWVALUE-abc123"
+	s := config.NewSecret(raw)
+	type holder struct {
+		Pub  config.Secret
+		priv config.Secret
+		Ptr  *config.Secret
+		M    map[string]config.Secret
+		Keys config.Keys
+	}
+	h := holder{Pub: s, priv: s, Ptr: &s, M: map[string]config.Secret{"k": s}, Keys: config.Keys{Current: s, Previous: s}}
+	jb, err := json.Marshal(h)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tm, err := s.MarshalText()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var lb strings.Builder
+	slog.New(slog.NewJSONHandler(&lb, nil)).Info("x", "s", s, "h", h, slog.Any("p", &s))
+	for k, v := range map[string]string{
+		"동사": fmt.Sprintf("%v|%+v|%#v|%s|%q|%x|%d", s, s, s, s, s, s, s), "구조체": fmt.Sprintf("%v|%+v|%#v", h, h, h),
+		"포인터": fmt.Sprintf("%v %+v", &h, &s), "컬렉션": fmt.Sprint(h.M, []config.Secret{s}), "JSON": string(jb), "텍스트": string(tm), "slog": lb.String(), "Go": s.GoString(),
+	} {
+		if strings.Contains(v, raw) {
+			t.Errorf("%s 출력에 시크릿 원문: %s", k, v)
+		}
+	}
+	if s.Reveal() != raw || !s.IsSet() || (config.Secret{}).IsSet() || (config.Secret{}).Reveal() != "" || config.NewSecret("").IsSet() {
+		t.Error("Reveal·IsSet")
+	}
+	if got := (config.Keys{Current: config.NewSecret("a"), Previous: config.NewSecret("b")}).Candidates(); len(got) != 2 || got[0] != "a" || got[1] != "b" {
+		t.Errorf("Candidates: %v", got)
+	}
+	if got := (config.Keys{Current: config.NewSecret("a")}).Candidates(); len(got) != 1 {
+		t.Errorf("이전 키 없음: %v", got)
+	}
+	k := config.FromMap(map[string]string{"S": "cur", "S_PREVIOUS": "old"}).Keys("S", true)
+	if k.Current.Reveal() != "cur" || k.Previous.Reveal() != "old" {
+		t.Errorf("Keys: %v", k.Candidates())
+	}
+	l := config.FromMap(map[string]string{})
+	l.Secret("REQ", true)
+	l.Secret("OPT", false)
+	if err := l.Err(); err == nil || !strings.Contains(err.Error(), "REQ") || strings.Contains(err.Error(), "OPT") {
+		t.Errorf("필수 시크릿: %v", err)
+	}
+}
+
+func TestQA1_ProdDefaultSecretsRejectedWithoutEcho(t *testing.T) {
+	for _, bad := range []string{"changeme", "CHANGEME", "change-me", "change_me", "Secret", "password", "passwd", "1234", "12345678", "todo", "Example", "ADMIN", "dev", "test", "default"} {
+		l := config.FromMap(map[string]string{"APP_ENV": "prod", "APP_DATABASE_URL": "postgres://u:x9-solid@h/db", "SIGN_KEY": bad})
+		config.LoadServer(l)
+		l.Secret("SIGN_KEY", true)
+		if err := l.Err(); err == nil || !strings.Contains(err.Error(), "SIGN_KEY") || strings.Contains(err.Error(), `"`+bad+`"`) {
+			t.Errorf("prod 의 %q: %v", bad, err)
+		}
+	}
+	for _, pw := range []string{"changeme", "Password", "1234"} {
+		if _, err := qaLoad("APP_ENV", "prod", "APP_DATABASE_URL", "postgres://u:"+pw+"@h/db"); err == nil {
+			t.Errorf("DSN 기본 비밀번호 %q", pw)
+		}
+	}
+	for _, kv := range [][]string{{"APP_ENV", "dev", "APP_DATABASE_URL", "postgres://u:changeme@h/db"}, {"APP_ENV", "prod", "APP_DATABASE_URL", "postgres://u:r0ck-solid@h/db"}, {"APP_ENV", "prod", "APP_DATABASE_URL", "postgres://h/db"}} {
+		if _, err := qaLoad(kv...); err != nil {
+			t.Errorf("%v: %v", kv, err)
+		}
+	}
+}
+
+func TestQA1_TrustedProxiesParsing(t *testing.T) {
+	for _, c := range []struct {
+		in   string
+		n    int
+		fail bool
+	}{
+		{"10.0.0.1", 1, false}, {"10.0.0.1/8", 1, false}, {"10.1.2.3/8, 192.168.0.0/16", 2, false}, {"::1", 1, false}, {"fd00::/8 10.0.0.1", 2, false},
+		{"", 0, false}, {" , ,", 0, false}, {"10.0.0.1/33", 0, true}, {"nope", 0, true}, {"10.0.0.1:80", 0, true},
+	} {
+		s, err := qaLoad("APP_TRUSTED_PROXIES", c.in)
+		if (err != nil) != c.fail || len(s.TrustedProxies) != c.n {
+			t.Errorf("%q: n=%d err=%v", c.in, len(s.TrustedProxies), err)
+		}
+	}
+	if s, _ := qaLoad("APP_TRUSTED_PROXIES", "10.1.2.3/8 10.0.0.9"); s.TrustedProxies[0].String() != "10.0.0.0/8" || s.TrustedProxies[1].String() != "10.0.0.9/32" {
+		t.Errorf("정규화: %v", s.TrustedProxies)
+	}
+}

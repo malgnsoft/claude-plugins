@@ -1,0 +1,75 @@
+// Package vulnfixture 는 일부러 취약한 앱 조각이다(표준 시험 묶음의 탐지력 확인 전용, QA-1).
+package vulnfixture
+
+import (
+	"context"
+
+	"github.com/hopegiver/malgngo-core/app/internal/vulnfixture/api/me/things"
+	"github.com/hopegiver/malgngo-core/clock"
+	"github.com/hopegiver/malgngo-core/dbx"
+	"github.com/hopegiver/malgngo-core/dbx/pg"
+	"github.com/hopegiver/malgngo-core/route"
+	"github.com/hopegiver/malgngo-core/route/me"
+)
+
+// Q 는 쿼리 집합이다.
+type Q struct{ db pg.DBTX }
+
+// New 는 sqlc.New 자리다.
+func New(db pg.DBTX) *Q { return &Q{db} }
+
+// Deps 는 의존성이다.
+type Deps struct{ DB *dbx.DB[*Q] }
+
+// NewDeps 는 의존성을 만든다.
+func NewDeps(db *dbx.DB[*Q], _ clock.Clock) Deps { return Deps{DB: db} }
+
+func (d Deps) tx(ctx context.Context, f func(context.Context, pg.DBTX) error) error {
+	return d.DB.Tx(ctx, func(ctx context.Context, tx dbx.Tx[*Q]) error { return f(ctx, tx.Q().db) })
+}
+
+func (d Deps) insert(ctx context.Context, uid int64, name string) (id int64, err error) {
+	err = d.tx(ctx, func(ctx context.Context, q pg.DBTX) error {
+		return q.QueryRow(ctx, `INSERT INTO things(user_id,name) VALUES($1,$2) RETURNING id`, uid, name).Scan(&id)
+	})
+	return
+}
+
+func (d Deps) get(ctx context.Context, sql string, args ...any) (name string, err error) {
+	err = d.tx(ctx, func(ctx context.Context, q pg.DBTX) error { return q.QueryRow(ctx, sql, args...).Scan(&name) })
+	return
+}
+
+// Register 는 단건 조회에 소유자 조건이 없는(IDOR) 변형이다.
+func Register(reg *route.Registry, d Deps) {
+	things.Routes(me.NewRouter(reg), things.Store{Insert: d.insert,
+		Get: func(ctx context.Context, _, id int64) (string, error) {
+			return d.get(ctx, `SELECT name FROM things WHERE id=$1`, id)
+		}})
+}
+
+// RegisterListLeak 는 단건 조회는 안전하지만 목록이 모든 사용자의 행을 돌려주는 변형이다.
+func RegisterListLeak(reg *route.Registry, d Deps) {
+	things.Routes(me.NewRouter(reg), things.Store{Insert: d.insert,
+		Get: func(ctx context.Context, uid, id int64) (string, error) {
+			return d.get(ctx, `SELECT name FROM things WHERE id=$1 AND user_id=$2`, id, uid)
+		},
+		List: func(ctx context.Context) (out []things.Thing, err error) {
+			err = d.tx(ctx, func(ctx context.Context, q pg.DBTX) error {
+				rows, e := q.Query(ctx, `SELECT id,name FROM things ORDER BY id`)
+				if e != nil {
+					return e
+				}
+				defer rows.Close()
+				for rows.Next() {
+					var t things.Thing
+					if e := rows.Scan(&t.ID, &t.Name); e != nil {
+						return e
+					}
+					out = append(out, t)
+				}
+				return rows.Err()
+			})
+			return
+		}})
+}

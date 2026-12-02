@@ -1,0 +1,7 @@
+// package github.com/hopegiver/malgngo-core/app
+const UserInt64 = auth.IDInt64
+const UserString = auth.IDString
+func Main[X, Q, D any](spec Spec, newQ func(X) Q, newDeps func(*dbx.DB[Q], clock.Clock) D, register func(*route.Registry, D))
+func Run[X, Q, D any](ctx context.Context, args []string, stdout io.Writer, spec Spec, newQ func(X) Q, newDeps func(*dbx.DB[Q], clock.Clock) D, register func(*route.Registry, D)) error
+type Spec struct { Name string; Version string; Migrations fs.FS; MinCompatible int; UserID UserIDKind }
+type UserIDKind = auth.IDKind

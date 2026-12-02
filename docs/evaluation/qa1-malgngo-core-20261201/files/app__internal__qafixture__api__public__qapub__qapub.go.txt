@@ -1,0 +1,23 @@
+// Package qapub 는 QA-1 시험용 공개 라우트다.
+package qapub
+
+import (
+	"context"
+
+	"github.com/hopegiver/malgngo-core/route/public"
+)
+
+// Out 은 응답이다.
+type Out struct {
+	Member bool `json:"member"`
+}
+
+// Empty 는 빈 요청이다.
+type Empty struct{}
+
+// Routes 를 등록한다.
+func Routes(r public.Router) {
+	r.GET("/qapub/ping", func(ctx context.Context, s public.Session, in Empty) (Out, error) {
+		return Out{Member: s.LoggedIn()}, nil
+	}, public.Open())
+}

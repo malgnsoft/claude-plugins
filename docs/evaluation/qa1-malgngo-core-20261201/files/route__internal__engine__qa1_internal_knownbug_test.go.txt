@@ -1,0 +1,18 @@
+//go:build knownbug
+
+package engine
+
+import (
+	"reflect"
+	"testing"
+)
+
+// KNOWN-BUG QA1-19: min=NaN·max=Inf 같은 비유한 인자가 등록 검사를 통과한다(OpenAPI 생성에서야 실패).
+func TestKnownBugQA119_NonFiniteRuleArgumentAcceptedAtRegistration(t *testing.T) {
+	for _, tag := range []string{"min=NaN", "max=Inf", "max=+Inf", "min=-Inf"} {
+		ty := reflect.StructOf([]reflect.StructField{{Name: "F", Type: reflect.TypeFor[float64](), Tag: reflect.StructTag(`json:"f" validate:"` + tag + `"`)}})
+		if _, err := buildPlan(ty, "POST"); err == nil {
+			t.Errorf("%q 가 등록 단계에서 거부되지 않음", tag)
+		}
+	}
+}

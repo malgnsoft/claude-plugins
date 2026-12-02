@@ -1,0 +1,259 @@
+package server_test
+
+import (
+	"context"
+	"io"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync"
+	"testing"
+	"testing/fstest"
+	"time"
+
+	"github.com/hopegiver/malgngo-core/applog"
+	"github.com/hopegiver/malgngo-core/auth"
+	"github.com/hopegiver/malgngo-core/clock"
+	"github.com/hopegiver/malgngo-core/config"
+	"github.com/hopegiver/malgngo-core/dbx/dbxtest"
+	"github.com/hopegiver/malgngo-core/dbx/spi"
+	"github.com/hopegiver/malgngo-core/server"
+)
+
+type lockedBuf struct {
+	mu sync.Mutex
+	sb strings.Builder
+}
+
+func (b *lockedBuf) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.sb.Write(p)
+}
+func (b *lockedBuf) String() string { b.mu.Lock(); defer b.mu.Unlock(); return b.sb.String() }
+
+func testConfig() config.Server {
+	c := config.ServerDefaults()
+	c.Addr = "127.0.0.1:0"
+	return c
+}
+
+var appFS = fstest.MapFS{"0001_a.up.sql": {Data: []byte(`CREATE TABLE a(id int);`)}}
+
+func build(t *testing.T, schemas []server.Schema) (*server.Server, *lockedBuf, spi.Engine, *auth.Manager) {
+	t.Helper()
+	eng := dbxtest.Engine(t, appFS)
+	logs := &lockedBuf{}
+	api := http.NewServeMux()
+	api.HandleFunc("GET /x", func(w http.ResponseWriter, r *http.Request) {
+		applog.Info(r.Context()).Actor = "tester"
+		_, _ = io.WriteString(w, "x")
+	})
+	api.HandleFunc("POST /x", func(w http.ResponseWriter, r *http.Request) { _, _ = io.WriteString(w, "posted") })
+	m, err := auth.NewManager(eng.Core(), clock.System, auth.Config{Kind: auth.KindUser})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := server.New(server.Options{Config: testConfig(), Logger: applog.New(logs), API: api, Auth: []*auth.Manager{m}, Engine: eng, Schemas: schemas})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return s, logs, eng, m
+}
+
+var okSchema = []server.Schema{{Line: "app", MinCompatible: 1, Migrations: appFS}}
+
+func get(s *server.Server, method, path string, hdr map[string]string) *httptest.ResponseRecorder {
+	req := httptest.NewRequest(method, path, nil)
+	for k, v := range hdr {
+		req.Header.Set(k, v)
+	}
+	w := httptest.NewRecorder()
+	s.Handler().ServeHTTP(w, req)
+	return w
+}
+
+func TestHealthReadyAndHeaders(t *testing.T) {
+	s, logs, _, _ := build(t, okSchema)
+	if w := get(s, "GET", "/healthz", nil); w.Code != 200 {
+		t.Fatal(w.Code)
+	}
+	w := get(s, "GET", "/readyz", nil)
+	if w.Code != 200 {
+		t.Fatal(w.Code, w.Body.String())
+	}
+	// 보안 헤더 5종 전부(감사 변이 시험: HSTS·CSP·Referrer 제거가 통과했었다)
+	for k, want := range map[string]string{
+		"X-Content-Type-Options": "nosniff", "X-Frame-Options": "DENY", "Referrer-Policy": "no-referrer",
+		"Strict-Transport-Security": "max-age=31536000; includeSubDomains", "Content-Security-Policy": "default-src 'none'; frame-ancestors 'none'",
+	} {
+		if got := w.Header().Get(k); got != want {
+			t.Errorf("보안 헤더 %s=%q 기대 %q", k, got, want)
+		}
+	}
+	get(s, "GET", "/x", nil)
+	if !strings.Contains(logs.String(), `"actor":"tester"`) || !strings.Contains(logs.String(), `"request_id"`) {
+		t.Fatalf("접근 로그 한 줄에 필드가 없음: %s", logs)
+	}
+}
+
+// 감사 재현: 쿠키가 붙은 /healthz 가 DB 장애 때 503 이었다. 생존 검사는 세션 미들웨어 밖이다.
+func TestHealthzIgnoresSessionAndDBFailure(t *testing.T) {
+	s, _, eng, m := build(t, okSchema)
+	id, _ := m.Issue(context.Background(), "1")
+	eng.Close() // DB 장애
+	w := httptest.NewRecorder()
+	req := httptest.NewRequest("GET", "/healthz", nil)
+	req.AddCookie(m.Cookie(id))
+	s.Handler().ServeHTTP(w, req)
+	if w.Code != 200 {
+		t.Fatalf("DB 장애 중 쿠키가 있어도 healthz 는 200: %d", w.Code)
+	}
+	w = httptest.NewRecorder()
+	req = httptest.NewRequest("GET", "/readyz", nil)
+	req.AddCookie(m.Cookie(id))
+	s.Handler().ServeHTTP(w, req)
+	if w.Code != 503 {
+		t.Fatalf("readyz 는 DB 장애에 503: %d", w.Code)
+	}
+	w = httptest.NewRecorder()
+	req = httptest.NewRequest("GET", "/x", nil)
+	req.AddCookie(m.Cookie(id))
+	s.Handler().ServeHTTP(w, req)
+	if w.Code != 503 {
+		t.Fatalf("API 는 세션 조회 실패에 fail-closed 503: %d", w.Code)
+	}
+}
+
+func TestSchemaRules(t *testing.T) {
+	// MinCompatible 이상이면 통과
+	s, _, _, _ := build(t, okSchema)
+	if ahead, err := s.CheckSchema(context.Background()); err != nil || len(ahead) != 0 {
+		t.Fatal(ahead, err)
+	}
+	// DB 가 앱이 아는 최대 버전보다 앞서도(롤백 기동) 허용하고 ahead 로 알린다.
+	older := fstest.MapFS{} // 앱이 아는 마이그레이션이 없음(Max 0)
+	s, _, _, _ = build(t, []server.Schema{{Line: "app", MinCompatible: 0, Migrations: older}})
+	ahead, err := s.CheckSchema(context.Background())
+	if err != nil || len(ahead) != 1 || !strings.Contains(ahead[0], "app=1") {
+		t.Fatalf("롤백 기동은 허용되고 ahead 로 보고되어야 함: %v %v", ahead, err)
+	}
+	if w := get(s, "GET", "/readyz", nil); w.Code != 200 {
+		t.Fatalf("ahead 상태에서도 ready: %d", w.Code)
+	}
+	// 최소 호환 미만은 거부, 사유는 호출자만 본다
+	twoFS := fstest.MapFS{"0001_a.up.sql": appFS["0001_a.up.sql"], "0002_b.up.sql": {Data: []byte(`CREATE TABLE b(id int);`)}}
+	s, _, _, _ = build(t, []server.Schema{{Line: "app", MinCompatible: 2, Migrations: twoFS}})
+	if _, err := s.CheckSchema(context.Background()); err == nil {
+		t.Fatal("DB 버전이 MinCompatible 미만이면 거부")
+	}
+	w := get(s, "GET", "/readyz", nil)
+	if w.Code != 503 || strings.Contains(w.Body.String(), "app") {
+		t.Fatalf("readyz 503, 내부 정보 비노출: %d %s", w.Code, w.Body)
+	}
+}
+
+func TestNewRejectsFailOpenOptions(t *testing.T) {
+	eng := dbxtest.Engine(t, nil)
+	m, _ := auth.NewManager(eng.Core(), clock.System, auth.Config{Kind: auth.KindUser})
+	base := func() server.Options {
+		return server.Options{Config: testConfig(), Logger: applog.New(io.Discard), API: http.NewServeMux(), Auth: []*auth.Manager{m}, Engine: eng,
+			Schemas: []server.Schema{{Line: "app", MinCompatible: 0, Migrations: appFS}}}
+	}
+	cases := map[string]func(*server.Options){
+		"Logger nil":          func(o *server.Options) { o.Logger = nil },
+		"API nil":             func(o *server.Options) { o.API = nil },
+		"Engine nil":          func(o *server.Options) { o.Engine = nil },
+		"Auth 없음":             func(o *server.Options) { o.Auth = nil },
+		"Schemas 비어 있음":       func(o *server.Options) { o.Schemas = nil },
+		"core 줄을 덮어쓰기":        func(o *server.Options) { o.Schemas = []server.Schema{{Line: "core", Migrations: appFS}} },
+		"MinCompatible > Max": func(o *server.Options) { o.Schemas[0].MinCompatible = 9 },
+		"Migrations nil":      func(o *server.Options) { o.Schemas[0].Migrations = nil },
+		"타임아웃 0":              func(o *server.Options) { o.Config.ReadTimeout = 0 },
+	}
+	for name, mut := range cases {
+		o := base()
+		mut(&o)
+		if _, err := server.New(o); err == nil {
+			t.Errorf("%s: 거부되어야 함", name)
+		}
+	}
+	if _, err := server.New(base()); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestCrossOriginWriteBlocked(t *testing.T) {
+	s, _, _, _ := build(t, okSchema)
+	if w := get(s, "POST", "/x", map[string]string{"Sec-Fetch-Site": "cross-site"}); w.Code != 403 {
+		t.Fatalf("교차 출처 쓰기는 403: %d", w.Code)
+	}
+	if w := get(s, "POST", "/x", map[string]string{"Sec-Fetch-Site": "same-origin"}); w.Code != 200 {
+		t.Fatalf("같은 출처 쓰기는 통과: %d", w.Code)
+	}
+}
+
+func TestServeGracefulShutdown(t *testing.T) {
+	s, logs, _, _ := build(t, okSchema)
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- s.Serve(ctx, ln) }()
+	var resp *http.Response
+	for i := 0; i < 50; i++ {
+		resp, err = http.Get("http://" + ln.Addr().String() + "/healthz")
+		if err == nil {
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if err != nil || resp.StatusCode != 200 {
+		t.Fatal(err)
+	}
+	_ = resp.Body.Close()
+	cancel()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("정상 종료는 nil: %v", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("종료가 끝나지 않음")
+	}
+	if !strings.Contains(logs.String(), "shutdown complete") {
+		t.Fatal("종료 로그 없음")
+	}
+	// 종료 뒤에는 새 연결이 거부된다
+	if _, err := http.Get("http://" + ln.Addr().String() + "/healthz"); err == nil {
+		t.Fatal("종료 뒤에도 연결됨")
+	}
+}
+
+func TestServeRefusesWhenSchemaBad(t *testing.T) {
+	twoFS := fstest.MapFS{"0001_a.up.sql": appFS["0001_a.up.sql"], "0002_b.up.sql": {Data: []byte(`CREATE TABLE b(id int);`)}}
+	s, _, _, _ := build(t, []server.Schema{{Line: "app", MinCompatible: 2, Migrations: twoFS}})
+	ln, _ := net.Listen("tcp", "127.0.0.1:0")
+	if err := s.Serve(context.Background(), ln); err == nil || !strings.Contains(err.Error(), "기동 거부") {
+		t.Fatalf("스키마 범위 밖이면 기동 거부: %v", err)
+	}
+}
+
+func TestRunFailsOnPortInUse(t *testing.T) {
+	ln, _ := net.Listen("tcp", "127.0.0.1:0")
+	defer ln.Close()
+	_, _, eng, m := build(t, okSchema)
+	cfg := testConfig()
+	cfg.Addr = ln.Addr().String()
+	s2, err := server.New(server.Options{Config: cfg, Logger: applog.New(io.Discard), API: http.NewServeMux(), Auth: []*auth.Manager{m}, Engine: eng,
+		Schemas: okSchema})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s2.Run(context.Background()); err == nil {
+		t.Fatal("포트 충돌은 에러여야 함")
+	}
+}

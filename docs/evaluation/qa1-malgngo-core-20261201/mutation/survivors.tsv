@@ -1,0 +1,488 @@
+auth/auth.go:39:27	const	1 -> 2
+auth/auth.go:82:10	const	0 -> 1
+auth/auth.go:111:17	const	0 -> 1
+auth/auth.go:114:16	const	0 -> 1
+auth/auth.go:145:2	if->false	if 조건을 false 로
+auth/auth.go:146:3	return-err	return 의 err 를 nil 로
+check/internal/checks/coltypes.go:49:3	case-del	case 본문 삭제
+check/internal/checks/coltypes.go:90:26	const	0 -> 1
+check/internal/checks/coltypes.go:100:60	const	1 -> 2
+check/internal/checks/coltypes.go:107:3	if->false	if 조건을 false 로
+check/internal/checks/coltypes.go:108:74	const	0 -> 1
+check/internal/checks/coltypes.go:114:73	const	0 -> 1
+check/internal/checks/coltypes.go:119:62	const	1 -> 2
+check/internal/checks/coltypes.go:119:62	const	1 -> 0
+check/internal/checks/coltypes.go:120:74	const	0 -> 1
+check/internal/checks/coltypes.go:120:106	const	1 -> 0
+check/internal/checks/coltypes.go:122:70	const	1 -> 2
+check/internal/checks/coltypes.go:125:22	const	1 -> 2
+check/internal/checks/coltypes.go:127:5	if->false	if 조건을 false 로
+check/internal/checks/coltypes.go:131:6	if->true	if 조건을 true 로
+check/internal/checks/coltypes.go:137:11	binop	< -> <=
+check/internal/checks/coltypes.go:137:13	const	0 -> 1
+check/internal/checks/coltypes.go:145:22	const	0 -> 1
+check/internal/checks/coltypes.go:146:13	const	0 -> 1
+check/internal/checks/coltypes.go:150:5	case-del	case 본문 삭제
+check/internal/checks/coltypes.go:155:18	const	1 -> 2
+check/internal/checks/coltypes.go:162:5	if->false	if 조건을 false 로
+check/internal/checks/coltypes.go:162:20	const	2 -> 1
+check/internal/checks/coltypes.go:169:37	const	1 -> 2
+check/internal/checks/coltypes.go:169:37	const	1 -> 0
+check/internal/checks/coltypes.go:169:61	binop	> -> >=
+check/internal/checks/coltypes.go:169:63	const	2 -> 3
+check/internal/checks/coltypes.go:169:63	const	2 -> 1
+check/internal/checks/coltypes.go:177:61	const	1 -> 2
+check/internal/checks/coltypes.go:178:40	const	1 -> 2
+check/internal/checks/coltypes.go:178:40	const	1 -> 0
+check/internal/checks/coltypes.go:179:4	if->false	if 조건을 false 로
+check/internal/checks/coltypes.go:182:4	if->false	if 조건을 false 로
+check/internal/checks/coltypes.go:182:4	if->true	if 조건을 true 로
+check/internal/checks/coltypes.go:182:25	binop	== -> !=
+check/internal/checks/coltypes.go:186:13	const	2 -> 3
+check/internal/checks/coltypes.go:186:13	const	2 -> 1
+check/internal/checks/coltypes.go:187:4	case-del	case 본문 삭제
+check/internal/checks/coltypes.go:190:25	const	2 -> 3
+check/internal/checks/coltypes.go:190:25	const	2 -> 1
+check/internal/checks/coltypes.go:191:23	const	3 -> 2
+check/internal/checks/coltypes.go:192:25	const	2 -> 3
+check/internal/checks/coltypes.go:192:25	const	2 -> 1
+check/internal/checks/coltypes.go:192:60	binop	&& -> ||
+check/internal/checks/coltypes.go:194:59	const	1 -> 2
+check/internal/checks/coltypes.go:195:40	const	1 -> 2
+check/internal/checks/coltypes.go:195:40	const	1 -> 0
+check/internal/checks/coltypes.go:196:4	if->false	if 조건을 false 로
+check/internal/checks/coltypes.go:196:4	if->true	if 조건을 true 로
+check/internal/checks/coltypes.go:196:25	binop	== -> !=
+check/internal/checks/coltypes.go:199:25	const	2 -> 3
+check/internal/checks/coltypes.go:199:25	const	2 -> 1
+check/internal/checks/coltypes.go:207:11	const	0 -> 1
+check/internal/checks/coltypes.go:207:18	binop	< -> <=
+check/internal/checks/coltypes.go:207:16	const	1 -> 0
+check/internal/checks/coltypes.go:208:19	binop	&& -> ||
+check/internal/checks/convention.go:32:7	const	0 -> 1
+check/internal/checks/convention.go:33:10	binop	< -> <=
+check/internal/checks/convention.go:34:3	if->true	if 조건을 true 로
+check/internal/checks/convention.go:34:14	binop	== -> !=
+check/internal/checks/convention.go:39:9	binop	+ -> -
+check/internal/checks/convention.go:39:11	const	1 -> 2
+check/internal/checks/convention.go:39:11	const	1 -> 0
+check/internal/checks/convention.go:40:8	binop	< -> <=
+check/internal/checks/convention.go:43:2	if->false	if 조건을 false 로
+check/internal/checks/convention.go:43:20	binop	|| -> &&
+check/internal/checks/convention.go:43:7	binop	>= -> >
+check/internal/checks/convention.go:47:10	binop	< -> <=
+check/internal/checks/convention.go:53:10	binop	< -> <=
+check/internal/checks/convention.go:54:3	if->false	if 조건을 false 로
+check/internal/checks/convention.go:58:2	if->false	if 조건을 false 로
+check/internal/checks/convention.go:58:22	binop	|| -> &&
+check/internal/checks/convention.go:58:9	binop	>= -> >
+check/internal/checks/convention.go:58:6	binop	+ -> -
+check/internal/checks/convention.go:58:7	const	1 -> 2
+check/internal/checks/convention.go:58:7	const	1 -> 0
+check/internal/checks/convention.go:62:15	const	1 -> 0
+check/internal/checks/convention.go:62:20	binop	< -> <=
+check/internal/checks/convention.go:67:4	if->true	if 조건을 true 로
+check/internal/checks/convention.go:67:13	binop	> -> >=
+check/internal/checks/convention.go:67:15	const	1 -> 0
+check/internal/checks/convention.go:90:12	const	1 -> 2
+check/internal/checks/convention.go:90:12	const	1 -> 0
+check/internal/checks/convention.go:97:2	if->false	if 조건을 false 로
+check/internal/checks/convention.go:97:11	binop	< -> <=
+check/internal/checks/convention.go:97:13	const	0 -> 1
+check/internal/checks/convention.go:102:3	if->true	if 조건을 true 로
+check/internal/checks/convention.go:102:20	binop	&& -> ||
+check/internal/checks/convention.go:102:18	const	3 -> 2
+check/internal/checks/convention.go:104:4	if->false	if 조건을 false 로
+check/internal/checks/convention.go:104:4	if->true	if 조건을 true 로
+check/internal/checks/convention.go:104:41	binop	>= -> >
+check/internal/checks/convention.go:104:44	const	0 -> 1
+check/internal/checks/convention.go:105:12	binop	+ -> -
+check/internal/checks/convention.go:105:13	const	1 -> 2
+check/internal/checks/convention.go:105:13	const	1 -> 0
+check/internal/checks/convention.go:112:20	binop	< -> <=
+check/internal/checks/convention.go:128:50	binop	== -> !=
+check/internal/checks/convention.go:128:47	const	0 -> 1
+check/internal/checks/convention.go:130:19	binop	&& -> ||
+check/internal/checks/convention.go:130:28	binop	== -> !=
+check/internal/checks/convention.go:160:46	const	0 -> 1
+check/internal/checks/convention.go:168:26	binop	|| -> &&
+check/internal/checks/convention.go:168:40	const	0 -> 1
+check/internal/checks/convention.go:174:10	binop	< -> <=
+check/internal/checks/convention.go:180:3	if->true	if 조건을 true 로
+check/internal/checks/convention.go:190:27	binop	>= -> >
+check/internal/checks/convention.go:190:24	binop	+ -> -
+check/internal/checks/convention.go:190:25	const	1 -> 0
+check/internal/checks/convention.go:202:40	const	1 -> 2
+check/internal/checks/convention.go:213:2	case-del	case 본문 삭제
+check/internal/checks/convention.go:215:2	case-del	case 본문 삭제
+check/internal/checks/convention.go:233:11	const	0 -> 1
+check/internal/checks/convention.go:240:4	if->true	if 조건을 true 로
+check/internal/checks/convention.go:249:3	if->true	if 조건을 true 로
+check/internal/checks/engine.go:55:85	binop	== -> !=
+check/internal/checks/ownership.go:24:81	binop	+ -> -
+check/internal/checks/ownership.go:24:83	const	1 -> 2
+check/internal/checks/ownership.go:24:83	const	1 -> 0
+check/internal/checks/ownership.go:27:39	binop	>= -> >
+check/internal/checks/ownership.go:27:42	const	0 -> 1
+check/internal/checks/ownership.go:36:21	binop	|| -> &&
+check/internal/checks/ownership.go:36:10	binop	|| -> &&
+check/internal/checks/ownership.go:63:4	stmt-del	호출문 삭제
+check/internal/checks/ownership.go:95:3	case-del	case 본문 삭제
+check/internal/checks/ownership.go:106:81	const	0 -> 1
+check/internal/checks/ownership.go:126:4	if->true	if 조건을 true 로
+check/internal/checks/ownership.go:147:3	if->false	if 조건을 false 로
+check/internal/checks/ownership.go:148:4	return-err	return 의 err 를 nil 로
+check/internal/checks/ownership.go:167:5	if->true	if 조건을 true 로
+check/internal/checks/ownership.go:167:22	binop	&& -> ||
+check/internal/checks/ownership.go:229:11	const	1 -> 2
+check/internal/checks/ownership.go:230:3	if->false	if 조건을 false 로
+check/internal/checks/ownership.go:230:19	const	2 -> 1
+check/internal/checks/ownership.go:235:3	if->false	if 조건을 false 로
+check/internal/checks/ownership.go:235:33	const	0 -> 1
+check/internal/checks/ownership.go:240:2	if->false	if 조건을 false 로
+check/internal/checks/ownership.go:240:18	binop	|| -> &&
+check/internal/checks/ownership.go:267:64	const	1 -> 0
+check/internal/checks/ownership.go:283:2	if->true	if 조건을 true 로
+check/internal/checks/ownership.go:290:2	if->false	if 조건을 false 로
+check/internal/checks/ownership.go:335:16	binop	&& -> ||
+check/internal/checks/ownership.go:335:21	binop	== -> !=
+check/internal/checks/ownership.go:339:2	return-bool	return false -> true
+check/internal/checks/ownership.go:348:15	binop	|| -> &&
+check/internal/checks/queries.go:34:48	binop	+ -> -
+check/internal/checks/queries.go:34:50	const	1 -> 2
+check/internal/checks/queries.go:34:50	const	1 -> 0
+check/internal/checks/queries.go:73:10	const	0 -> 1
+check/internal/checks/queries.go:75:8	binop	> -> >=
+check/internal/checks/queries.go:87:3	if->false	if 조건을 false 로
+check/internal/checks/queries.go:106:5	const	0 -> 1
+check/internal/checks/queries.go:120:52	binop	> -> >=
+check/internal/checks/queries.go:131:3	if->true	if 조건을 true 로
+check/internal/checks/sqlscan.go:20:50	const	1 -> 2
+check/internal/checks/sqlscan.go:35:4	if->true	if 조건을 true 로
+check/internal/checks/sqlscan.go:35:11	binop	> -> >=
+check/internal/checks/sqlscan.go:60:10	binop	+ -> -
+check/internal/checks/sqlscan.go:60:12	const	1 -> 2
+check/internal/checks/sqlscan.go:60:12	const	1 -> 0
+check/internal/checks/sqlscan.go:62:59	binop	&& -> ||
+check/internal/checks/sqlscan.go:62:51	binop	== -> !=
+check/internal/checks/sqlscan.go:62:66	binop	< -> <=
+check/internal/checks/sqlscan.go:62:63	binop	+ -> -
+check/internal/checks/sqlscan.go:62:64	const	1 -> 2
+check/internal/checks/sqlscan.go:62:64	const	1 -> 0
+check/internal/checks/sqlscan.go:62:91	binop	== -> !=
+check/internal/checks/sqlscan.go:62:87	binop	+ -> -
+check/internal/checks/sqlscan.go:62:88	const	1 -> 2
+check/internal/checks/sqlscan.go:62:88	const	1 -> 0
+check/internal/checks/sqlscan.go:73:37	binop	|| -> &&
+check/internal/checks/sqlscan.go:73:19	binop	|| -> &&
+check/internal/checks/sqlscan.go:73:15	binop	< -> <=
+check/internal/checks/sqlscan.go:73:17	const	2 -> 3
+check/internal/checks/sqlscan.go:73:17	const	2 -> 1
+check/internal/checks/sqlscan.go:77:11	const	1 -> 2
+check/internal/checks/sqlscan.go:77:28	const	1 -> 2
+check/internal/checks/sqlscan.go:129:2	if->true	if 조건을 true 로
+check/internal/checks/sqlscan.go:129:39	binop	>= -> >
+check/internal/checks/sqlscan.go:129:42	const	0 -> 1
+check/internal/checks/sqlscan.go:147:8	binop	>= -> >
+check/internal/checks/sqlscan.go:147:11	const	0 -> 1
+check/internal/checks/sqlscan.go:153:3	if->false	if 조건을 false 로
+check/internal/checks/sqlscan.go:153:3	if->true	if 조건을 true 로
+check/internal/checks/sqlscan.go:153:12	binop	== -> !=
+check/internal/checks/sqlscan.go:154:16	binop	+ -> -
+check/internal/checks/sqlscan.go:154:18	const	1 -> 2
+check/internal/checks/sqlscan.go:154:18	const	1 -> 0
+check/internal/checks/sqlscan.go:156:3	if->false	if 조건을 false 로
+check/internal/checks/sqlscan.go:156:3	if->true	if 조건을 true 로
+check/internal/checks/sqlscan.go:156:41	binop	&& -> ||
+check/internal/checks/sqlscan.go:168:11	if->false	if 조건을 false 로
+check/internal/checks/sqlscan.go:168:16	binop	== -> !=
+check/internal/checks/sqlscan.go:169:10	const	2 -> 3
+check/internal/checks/sqlscan.go:169:10	const	2 -> 1
+check/internal/checks/sqlscan.go:171:4	if->true	if 조건을 true 로
+check/internal/checks/sqlscan.go:172:76	binop	+ -> -
+check/internal/checks/sqlscan.go:172:77	const	2 -> 3
+check/internal/checks/sqlscan.go:172:77	const	2 -> 1
+check/internal/checks/sqlscan.go:172:85	binop	+ -> -
+check/internal/checks/sqlscan.go:172:86	const	3 -> 4
+check/internal/checks/sqlscan.go:172:86	const	3 -> 2
+check/internal/checks/sqlscan.go:175:4	if->false	if 조건을 false 로
+check/internal/checks/sqlscan.go:175:43	binop	|| -> &&
+check/internal/checks/sqlscan.go:175:23	binop	|| -> &&
+check/internal/checks/sqlscan.go:175:11	binop	- -> +
+check/internal/checks/sqlscan.go:175:12	const	1 -> 2
+check/internal/checks/sqlscan.go:175:12	const	1 -> 0
+check/internal/checks/sqlscan.go:175:30	binop	+ -> -
+check/internal/checks/sqlscan.go:175:31	const	1 -> 0
+check/internal/checks/sqlscan.go:175:51	const	1 -> 2
+check/internal/checks/sqlscan.go:175:51	const	1 -> 0
+check/internal/checks/sqlscan.go:196:4	if->true	if 조건을 true 로
+check/internal/checks/sqlscan.go:197:12	binop	+ -> -
+check/internal/checks/sqlscan.go:197:14	const	2 -> 3
+check/internal/checks/sqlscan.go:197:14	const	2 -> 1
+check/internal/checks/sqlscan.go:198:5	if->false	if 조건을 false 로
+check/internal/checks/sqlscan.go:198:5	if->true	if 조건을 true 로
+check/internal/checks/sqlscan.go:198:14	binop	== -> !=
+check/internal/checks/sqlscan.go:201:69	binop	+ -> -
+check/internal/checks/sqlscan.go:201:71	const	1 -> 2
+check/internal/checks/sqlscan.go:201:71	const	1 -> 0
+check/internal/checks/sqlscan.go:203:3	case-del	case 본문 삭제
+check/internal/checks/sqlscan.go:204:4	if->false	if 조건을 false 로
+check/internal/checks/sqlscan.go:204:4	if->true	if 조건을 true 로
+check/internal/checks/sqlscan.go:204:15	binop	== -> !=
+check/internal/checks/sqlscan.go:204:11	binop	+ -> -
+check/internal/checks/sqlscan.go:204:12	const	1 -> 2
+check/internal/checks/sqlscan.go:204:12	const	1 -> 0
+check/internal/checks/sqlscan.go:215:2	if->false	if 조건을 false 로
+check/internal/checks/sqlscan.go:215:2	if->true	if 조건을 true 로
+check/internal/checks/sqlscan.go:215:7	binop	== -> !=
+check/internal/checks/sqlscan.go:232:8	binop	>= -> >
+check/internal/checks/sqlscan.go:232:11	const	0 -> 1
+check/internal/checks/sqlscan.go:238:2	if->true	if 조건을 true 로
+check/internal/checks/sqlscan.go:249:3	if->false	if 조건을 false 로
+check/internal/checks/sqlscan.go:250:13	const	0 -> 1
+check/internal/checks/sqlscan.go:251:12	binop	< -> <=
+check/internal/checks/sqlscan.go:252:5	if->false	if 조건을 false 로
+check/internal/checks/sqlscan.go:252:5	if->true	if 조건을 true 로
+check/internal/checks/sqlscan.go:252:16	binop	== -> !=
+check/internal/checks/sqlscan.go:254:12	if->false	if 조건을 false 로
+check/internal/checks/sqlscan.go:254:12	if->true	if 조건을 true 로
+check/internal/checks/sqlscan.go:254:23	binop	== -> !=
+check/internal/checks/sqlscan.go:256:6	if->false	if 조건을 false 로
+check/internal/checks/sqlscan.go:256:6	if->true	if 조건을 true 로
+check/internal/checks/sqlscan.go:256:15	binop	== -> !=
+check/internal/checks/sqlscan.go:256:18	const	0 -> 1
+check/internal/checks/sqlscan.go:263:4	if->false	if 조건을 false 로
+check/internal/checks/sqlscan.go:263:4	if->true	if 조건을 true 로
+check/internal/checks/sqlscan.go:263:13	binop	== -> !=
+check/internal/checks/sqlscan.go:264:14	binop	+ -> -
+check/internal/checks/sqlscan.go:264:16	const	1 -> 2
+check/internal/checks/sqlscan.go:264:16	const	1 -> 0
+check/internal/checks/sqlscan.go:265:10	const	2 -> 3
+check/internal/checks/sqlscan.go:265:10	const	2 -> 1
+check/internal/checks/sqlscan.go:266:11	if->false	if 조건을 false 로
+check/internal/checks/sqlscan.go:266:11	if->true	if 조건을 true 로
+check/internal/checks/sqlscan.go:266:41	binop	&& -> ||
+check/internal/checks/sqlscan.go:274:3	if->false	if 조건을 false 로
+check/internal/checks/sqlscan.go:281:9	const	2 -> 3
+check/internal/checks/sqlscan.go:281:9	const	2 -> 1
+check/internal/checks/sqlscan.go:282:10	if->true	if 조건을 true 로
+check/internal/checks/sqlscan.go:282:40	binop	&& -> ||
+check/internal/checks/sqlscan.go:290:11	const	0 -> 1
+check/internal/checks/sqlscan.go:296:4	if->false	if 조건을 false 로
+check/internal/checks/sqlscan.go:296:11	binop	- -> +
+check/internal/checks/sqlscan.go:296:12	const	1 -> 2
+check/internal/checks/sqlscan.go:296:12	const	1 -> 0
+check/internal/checks/sqlscan.go:300:21	const	1 -> 2
+check/internal/checks/sqlscan.go:303:19	binop	- -> +
+check/internal/checks/sqlscan.go:303:21	const	1 -> 2
+check/internal/checks/sqlscan.go:303:21	const	1 -> 0
+check/internal/checks/sqlscan.go:305:19	binop	- -> +
+check/internal/checks/sqlscan.go:305:21	const	1 -> 2
+check/internal/checks/sqlscan.go:305:21	const	1 -> 0
+check/internal/checks/sqlscan.go:306:3	case-del	case 본문 삭제
+check/internal/checks/sqlscan.go:306:18	binop	&& -> ||
+check/internal/checks/sqlscan.go:306:10	binop	== -> !=
+check/internal/checks/sqlscan.go:306:29	binop	== -> !=
+check/internal/checks/sqlscan.go:306:25	binop	+ -> -
+check/internal/checks/sqlscan.go:306:26	const	1 -> 2
+check/internal/checks/sqlscan.go:306:26	const	1 -> 0
+check/internal/checks/sqlscan.go:308:3	case-del	case 본문 삭제
+check/internal/checks/sqlscan.go:308:63	binop	&& -> ||
+check/internal/checks/sqlscan.go:308:47	binop	&& -> ||
+check/internal/checks/sqlscan.go:308:32	binop	&& -> ||
+check/internal/checks/sqlscan.go:308:20	binop	&& -> ||
+check/internal/checks/sqlscan.go:308:25	binop	!= -> ==
+check/internal/checks/sqlscan.go:308:37	binop	!= -> ==
+check/internal/checks/sqlscan.go:308:52	binop	!= -> ==
+check/internal/checks/sqlscan.go:308:68	binop	!= -> ==
+check/internal/checks/sqlscan.go:309:4	if->false	if 조건을 false 로
+check/internal/checks/sqlscan.go:309:4	if->true	if 조건을 true 로
+check/internal/checks/sqlscan.go:309:82	binop	&& -> ||
+check/internal/checks/sqlscan.go:309:66	binop	&& -> ||
+check/internal/checks/sqlscan.go:309:51	binop	&& -> ||
+check/internal/checks/sqlscan.go:309:35	binop	&& -> ||
+check/internal/checks/sqlscan.go:309:9	binop	!= -> ==
+check/internal/checks/sqlscan.go:309:25	binop	!= -> ==
+check/internal/checks/sqlscan.go:309:40	binop	!= -> ==
+check/internal/checks/sqlscan.go:309:56	binop	!= -> ==
+check/internal/checks/sqlscan.go:309:71	binop	!= -> ==
+check/internal/checks/sqlscan.go:309:87	binop	!= -> ==
+check/internal/checks/sqlscan.go:323:4	if->true	if 조건을 true 로
+check/internal/checks/sqlscan.go:338:29	binop	|| -> &&
+check/internal/checks/sqlscan.go:338:16	binop	|| -> &&
+check/internal/checks/sqlscan.go:338:37	binop	< -> <=
+check/internal/checks/sqlscan.go:338:34	binop	+ -> -
+check/internal/checks/sqlscan.go:338:35	const	1 -> 2
+check/internal/checks/sqlscan.go:338:35	const	1 -> 0
+check/internal/checks/sqlscan.go:338:58	binop	+ -> -
+check/internal/checks/sqlscan.go:338:59	const	1 -> 2
+check/internal/checks/sqlscan.go:338:59	const	1 -> 0
+check/internal/checks/sqlscan.go:341:10	binop	+ -> -
+check/internal/checks/sqlscan.go:341:12	const	1 -> 2
+check/internal/checks/sqlscan.go:341:12	const	1 -> 0
+check/internal/checks/sqlscan.go:342:11	binop	< -> <=
+check/internal/checks/sqlscan.go:357:7	const	0 -> 1
+check/internal/checks/sqlscan.go:359:17	binop	> -> >=
+check/internal/checks/sqlscan.go:359:72	binop	> -> >=
+check/internal/checks/sqlscan.go:359:74	const	1 -> 0
+check/internal/checks/sqlscan.go:361:56	binop	&& -> ||
+check/internal/checks/sqlscan.go:361:21	binop	&& -> ||
+check/internal/checks/sqlscan.go:361:17	binop	> -> >=
+check/internal/checks/sqlscan.go:363:22	binop	&& -> ||
+check/internal/checks/sqlscan.go:363:20	const	4 -> 3
+check/internal/checks/sqlscan.go:365:2	case-del	case 본문 삭제
+check/internal/checks/sqlscan.go:366:10	const	0 -> 1
+check/internal/checks/sqlscan.go:368:45	binop	< -> <=
+check/internal/checks/sqlscan.go:368:42	binop	+ -> -
+check/internal/checks/sqlscan.go:368:43	const	1 -> 0
+check/internal/checks/sqlscan.go:380:7	binop	< -> <=
+check/internal/checks/sqlscan.go:380:9	const	0 -> 1
+check/internal/checks/sqlscan.go:388:18	const	3 -> 2
+check/internal/checks/sqlscan.go:390:13	binop	&& -> ||
+check/internal/checks/sqlscan.go:392:58	binop	&& -> ||
+check/internal/checks/sqlscan.go:392:38	binop	&& -> ||
+check/internal/checks/sqlscan.go:400:2	if->false	if 조건을 false 로
+check/internal/checks/sqlscan.go:400:20	binop	|| -> &&
+check/internal/checks/sqlscan.go:401:3	return-bool	return false -> true
+check/internal/checks/sqlscan.go:404:40	binop	> -> >=
+check/internal/checks/stmtcount.go:39:3	if->false	if 조건을 false 로
+check/internal/checks/stmtcount.go:39:16	binop	|| -> &&
+check/internal/checks/stmtcount.go:60:17	binop	|| -> &&
+check/internal/checks/stmtcount.go:60:24	binop	>= -> >
+check/internal/checks/stmtcount.go:60:21	binop	+ -> -
+check/internal/checks/stmtcount.go:60:22	const	1 -> 0
+check/internal/checks/stmtcount.go:103:2	if->false	if 조건을 false 로
+check/internal/checks/stmtcount.go:103:2	if->true	if 조건을 true 로
+check/internal/checks/stmtcount.go:103:33	binop	|| -> &&
+check/internal/checks/stmtcount.go:103:14	binop	|| -> &&
+check/internal/checks/stmtcount.go:103:7	binop	!= -> ==
+check/internal/checks/stmtcount.go:103:20	binop	< -> <=
+check/internal/checks/stmtcount.go:103:39	binop	> -> >=
+check/internal/checks/stmtcount.go:113:3	if->false	if 조건을 false 로
+check/internal/checks/stmtcount.go:114:4	return-bool	return false -> true
+check/internal/checks/stmtcount.go:118:14	binop	&& -> ||
+check/internal/checks/stmtcount.go:124:4	return-bool	return false -> true
+check/internal/checks/stmtcount.go:189:2	stmt-del	호출문 삭제
+check/internal/checks/stmtcount.go:154:71	binop	&& -> ||
+check/internal/checks/stmtcount.go:154:50	binop	&& -> ||
+check/internal/checks/stmtcount.go:155:4	if->false	if 조건을 false 로
+check/internal/checks/stmtcount.go:160:4	case-del	case 본문 삭제
+check/internal/checks/stmtcount.go:170:2	if->false	if 조건을 false 로
+check/internal/checks/stmtcount.go:170:14	binop	!= -> ==
+check/internal/checks/stmtcount.go:173:35	binop	&& -> ||
+check/internal/checks/stmtcount.go:184:3	stmt-del	호출문 삭제
+check/internal/checks/stmtcount.go:174:3	if->false	if 조건을 false 로
+check/internal/checks/stmtcount.go:195:63	binop	|| -> &&
+check/internal/checks/stmtcount.go:199:43	binop	&& -> ||
+check/internal/checks/stmtcount.go:206:2	if->false	if 조건을 false 로
+check/internal/checks/stmtcount.go:206:22	const	3 -> 2
+check/internal/checks/stmtcount.go:219:3	if->false	if 조건을 false 로
+check/internal/checks/stmtcount.go:224:43	binop	&& -> ||
+check/internal/checks/stmtcount.go:231:4	case-del	case 본문 삭제
+check/internal/checks/stmtcount.go:243:3	if->false	if 조건을 false 로
+check/internal/checks/stmtcount.go:243:3	if->true	if 조건을 true 로
+check/internal/checks/stmtcount.go:254:2	if->false	if 조건을 false 로
+check/internal/checks/stmtcount.go:263:2	if->false	if 조건을 false 로
+check/internal/checks/stmtcount.go:263:2	if->true	if 조건을 true 로
+check/internal/checks/stmtcount.go:263:11	binop	> -> >=
+check/internal/checks/stmtcount.go:263:13	const	0 -> 1
+check/internal/checks/stmtcount.go:304:20	const	0 -> 1
+check/internal/checks/stmtcount.go:306:3	case-del	case 본문 삭제
+check/internal/checks/stmtcount.go:306:49	binop	|| -> &&
+check/internal/checks/stmtcount.go:306:20	binop	== -> !=
+check/internal/checks/stmtcount.go:306:33	binop	== -> !=
+check/internal/checks/stmtcount.go:306:55	binop	< -> <=
+check/internal/checks/stmtcount.go:306:57	const	1 -> 2
+check/internal/checks/stmtcount.go:306:57	const	1 -> 0
+config/config.go:64:40	binop	&& -> ||
+config/config.go:207:2	stmt-del	호출문 삭제
+config/config.go:280:26	binop	&& -> ||
+config/config.go:280:22	binop	> -> >=
+config/config.go:280:24	const	0 -> 1
+config/config.go:280:44	binop	> -> >=
+config/config.go:280:46	const	0 -> 1
+config/config.go:283:25	binop	&& -> ||
+config/config.go:283:21	binop	> -> >=
+config/config.go:283:23	const	0 -> 1
+config/config.go:283:42	binop	> -> >=
+config/config.go:283:44	const	0 -> 1
+config/config.go:298:41	binop	> -> >=
+config/config.go:298:43	const	0 -> 1
+errs/errs.go:140:2	if->true	if 조건을 true 로
+errs/errs.go:157:2	if->false	if 조건을 false 로
+page/page.go:35:15	binop	> -> >=
+route/internal/engine/decode.go:60:2	if->false	if 조건을 false 로
+route/internal/engine/decode.go:61:3	return-bool	return false -> true
+route/internal/engine/decode.go:74:12	const	3 -> 4
+route/internal/engine/decode.go:258:43	const	1 -> 2
+route/internal/engine/decode.go:259:41	binop	> -> >=
+route/internal/engine/decode.go:271:31	binop	&& -> ||
+route/internal/engine/decode.go:271:42	binop	> -> >=
+route/internal/engine/decode.go:278:3	case-del	case 본문 삭제
+route/internal/engine/decode.go:383:6	if->true	if 조건을 true 로
+route/internal/engine/decode.go:394:4	if->false	if 조건을 false 로
+route/internal/engine/decode.go:395:5	return-err	return 의 err 를 nil 로
+route/internal/engine/decode.go:448:3	if->true	if 조건을 true 로
+route/internal/engine/engine.go:234:25	const	16 -> 17
+route/internal/engine/engine.go:234:25	const	16 -> 15
+route/internal/engine/engine.go:235:23	const	2 -> 3
+route/internal/engine/engine.go:235:23	const	2 -> 1
+route/internal/engine/engine.go:239:53	binop	&& -> ||
+route/internal/engine/engine.go:240:12	binop	&& -> ||
+route/internal/engine/engine.go:240:22	binop	!= -> ==
+route/internal/engine/engine.go:241:4	if->false	if 조건을 false 로
+route/internal/engine/engine.go:241:4	if->true	if 조건을 true 로
+route/internal/engine/engine.go:241:46	binop	>= -> >
+route/internal/engine/engine.go:241:49	const	0 -> 1
+route/internal/engine/engine.go:259:3	if->true	if 조건을 true 로
+route/internal/engine/engine.go:289:2	if->true	if 조건을 true 로
+route/internal/engine/engine.go:337:22	binop	&& -> ||
+route/internal/engine/engine.go:343:5	if->true	if 조건을 true 로
+route/internal/engine/engine.go:412:7	binop	< -> <=
+route/internal/engine/engine.go:412:9	const	0 -> 1
+route/internal/engine/engine.go:421:100	const	1 -> 0
+route/internal/engine/errors.go:46:3	if->false	if 조건을 false 로
+route/internal/engine/errors.go:64:2	if->false	if 조건을 false 로
+route/internal/engine/openapi.go:53:2	stmt-del	호출문 삭제
+route/internal/engine/openapi.go:54:3	if->false	if 조건을 false 로
+route/internal/engine/openapi.go:54:3	if->true	if 조건을 true 로
+route/internal/engine/openapi.go:54:21	binop	!= -> ==
+route/internal/engine/openapi.go:55:26	binop	< -> <=
+route/internal/engine/openapi.go:57:27	binop	< -> <=
+route/internal/engine/openapi.go:69:4	if->false	if 조건을 false 로
+route/internal/engine/openapi.go:70:5	return-err	return 의 err 를 nil 로
+route/internal/engine/openapi.go:81:4	if->false	if 조건을 false 로
+route/internal/engine/openapi.go:92:4	if->false	if 조건을 false 로
+route/internal/engine/openapi.go:118:2	if->false	if 조건을 false 로
+route/internal/engine/openapi.go:119:3	return-err	return 의 err 를 nil 로
+route/internal/engine/openapi.go:123:2	if->false	if 조건을 false 로
+route/internal/engine/openapi.go:126:2	if->false	if 조건을 false 로
+route/internal/engine/openapi.go:130:2	if->false	if 조건을 false 로
+route/internal/engine/openapi.go:131:3	return-err	return 의 err 를 nil 로
+route/internal/engine/openapi.go:182:2	if->false	if 조건을 false 로
+route/internal/engine/openapi.go:190:4	if->false	if 조건을 false 로
+route/internal/engine/openapi.go:198:4	if->false	if 조건을 false 로
+route/internal/engine/openapi.go:234:5	if->true	if 조건을 true 로
+route/internal/engine/rules.go:43:38	const	64 -> 65
+route/internal/engine/rules.go:43:38	const	64 -> 63
+route/internal/engine/rules.go:89:51	binop	&& -> ||
+route/internal/engine/rules.go:140:41	const	64 -> 65
+route/internal/engine/rules.go:140:41	const	64 -> 63
+route/internal/engine/rules.go:159:2	if->false	if 조건을 false 로
+route/internal/engine/rules.go:197:3	if->false	if 조건을 false 로
+route/internal/engine/rules.go:201:4	if->true	if 조건을 true 로
+route/internal/engine/rules.go:230:9	const	0 -> 1
+route/internal/engine/typecheck.go:28:3	if->false	if 조건을 false 로
+route/internal/engine/typecheck.go:28:3	if->true	if 조건을 true 로
+route/internal/engine/typecheck.go:28:28	binop	!= -> ==
+route/internal/engine/typecheck.go:37:4	if->false	if 조건을 false 로
+route/internal/engine/zone.go:39:2	stmt-del	호출문 삭제
+route/internal/engine/zone.go:32:4	if->true	if 조건을 true 로
+server/server.go:74:2	if->false	if 조건을 false 로
+server/server.go:75:3	return-err	return 의 err 를 nil 로
+server/server.go:159:50	const	2 -> 3
+server/server.go:159:50	const	2 -> 1
+server/server.go:182:2	stmt-del	호출문 삭제
+server/server.go:180:43	const	5 -> 6
+server/server.go:180:43	const	5 -> 4
+server/server.go:190:27	const	1 -> 2

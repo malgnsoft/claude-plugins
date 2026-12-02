@@ -1,0 +1,104 @@
+package app_test
+
+import (
+	"net"
+	"net/url"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/hopegiver/malgngo-core/config"
+)
+
+// stallProxy 는 자기 앱 풀의 연결만 지나는 TCP 중계기다. Stall 이면 바이트 전달을 멈춘다(연결은 살아 있고 응답이 안 오는 장애:
+// 네트워크 블랙홀·멈춘 DB). 다른 에이전트의 연결·서버 설정에는 영향이 없다.
+type stallProxy struct {
+	ln      net.Listener
+	stalled atomic.Bool
+	closed  chan struct{}
+	once    sync.Once
+	mu      sync.Mutex
+	conns   []net.Conn
+}
+
+func newStallProxy(t testing.TB, target string) *stallProxy {
+	t.Helper()
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := &stallProxy{ln: ln, closed: make(chan struct{})}
+	pipe := func(dst, src net.Conn) {
+		defer dst.Close()
+		buf := make([]byte, 32<<10)
+		for {
+			n, err := src.Read(buf)
+			if n > 0 {
+				for p.stalled.Load() {
+					select {
+					case <-p.closed:
+						return
+					case <-time.After(10 * time.Millisecond):
+					}
+				}
+				if _, werr := dst.Write(buf[:n]); werr != nil {
+					return
+				}
+			}
+			if err != nil {
+				return
+			}
+		}
+	}
+	go func() {
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			u, err := net.Dial("tcp", target)
+			if err != nil {
+				c.Close()
+				continue
+			}
+			p.mu.Lock()
+			p.conns = append(p.conns, c, u)
+			p.mu.Unlock()
+			go pipe(u, c)
+			go pipe(c, u)
+		}
+	}()
+	t.Cleanup(p.close)
+	return p
+}
+
+func (p *stallProxy) close() {
+	p.once.Do(func() {
+		close(p.closed)
+		p.ln.Close()
+		p.mu.Lock()
+		defer p.mu.Unlock()
+		for _, c := range p.conns {
+			c.Close()
+		}
+	})
+}
+
+func startStallable(t *testing.T, tweak func(*config.Server)) (*live, *stallProxy) {
+	t.Helper()
+	var p *stallProxy
+	dsnHook = func(u *url.URL) {
+		host := u.Host
+		if u.Port() == "" {
+			host = net.JoinHostPort(u.Hostname(), "5432")
+		}
+		p = newStallProxy(t, host)
+		u.Host = p.ln.Addr().String()
+	}
+	defer func() { dsnHook = nil }()
+	l := startLive(t, nil, tweak)
+	// 정리 순서(LIFO): 이 Cleanup 이 먼저 돌아 정지를 풀어야 서버·풀 종료가 끝난다.
+	t.Cleanup(func() { p.stalled.Store(false) })
+	return l, p
+}

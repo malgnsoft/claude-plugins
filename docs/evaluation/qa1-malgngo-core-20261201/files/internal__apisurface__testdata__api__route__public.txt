@@ -1,0 +1,12 @@
+// package github.com/hopegiver/malgngo-core/route/public
+func NewRouter(reg *route.Registry) Router
+func Open() Policy
+method (Router) DELETE[Req, Resp any](path string, h Handler[Req, Resp], p Policy, opts ...route.Option)
+method (Router) GET[Req, Resp any](path string, h Handler[Req, Resp], p Policy, opts ...route.Option)
+method (Router) PATCH[Req, Resp any](path string, h Handler[Req, Resp], p Policy, opts ...route.Option)
+method (Router) POST[Req, Resp any](path string, h Handler[Req, Resp], p Policy, opts ...route.Option)
+method (Router) PUT[Req, Resp any](path string, h Handler[Req, Resp], p Policy, opts ...route.Option)
+type Handler[Req, Resp any] = func(ctx context.Context, s Session, in Req) (Resp, error)
+type Policy struct {  }
+type Router struct {  }
+type Session = auth.Session

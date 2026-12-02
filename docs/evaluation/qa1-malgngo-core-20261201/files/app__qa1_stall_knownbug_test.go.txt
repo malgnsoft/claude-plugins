@@ -1,0 +1,115 @@
+//go:build knownbug
+
+package app_test
+
+import (
+	"io"
+	"net"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/hopegiver/malgngo-core/config"
+)
+
+// KNOWN-BUG QA1-35: DB 가 응답하지 않으면 쿠키가 붙은 요청의 세션 조회에는 기한이 없다(RequestTimeout 은 라우트 안에서만 적용).
+// KNOWN-BUG QA1-36: DB 가 TCP 만 받고 침묵하면 serve 기동이 호출자 ctx 가 끝날 때까지 멈춘다.
+
+// T6: DB 가 응답하지 않을 때(연결은 살아 있음) 세션 조회가 요청 기한(RequestTimeout) 안에 503 으로 끝나는가.
+func TestKnownBugQA135_StalledDBSessionLookupIgnoresRequestDeadline(t *testing.T) {
+	l, p := startStallable(t, func(c *config.Server) {
+		c.RequestTimeout, c.WriteTimeout, c.DBStatementTimeout = 500*time.Millisecond, 4*time.Second, time.Second
+		// readyz 의 내부 기한은 2s 고정이라 WriteTimeout 은 그보다 길어야 응답이 나간다
+	})
+	ck := l.cookie(t, "7")
+	if resp, _ := get(t, l, "GET", "/api/v1/me/qa/whoami", "", nil, ck); resp.StatusCode != 200 {
+		t.Fatal(resp.StatusCode)
+	}
+	p.stalled.Store(true)
+	// healthz 는 DB 와 무관해야 한다.
+	if resp, _ := get(t, l, "GET", "/healthz", "", nil, ck); resp.StatusCode != 200 {
+		t.Errorf("healthz %d", resp.StatusCode)
+	}
+	start := time.Now()
+	if resp, b := get(t, l, "GET", "/readyz", "", nil, nil); resp.StatusCode != 503 || time.Since(start) > 4*time.Second {
+		t.Errorf("readyz 정지 중: %d %s (%v)", resp.StatusCode, b, time.Since(start))
+	} else {
+		t.Logf("readyz 정지 중: 503 (%v)", time.Since(start))
+	}
+	start = time.Now()
+	resp := raw(t, l.addr, "GET /api/v1/me/qa/whoami HTTP/1.1\r\nHost: x\r\nCookie: "+ck.Name+"="+ck.Value+"\r\nConnection: close\r\n\r\n", 8*time.Second)
+	d := time.Since(start)
+	t.Logf("세션 조회 중 DB 정지: %v 뒤 상태줄 %q (RequestTimeout 500ms, WriteTimeout 4s, statement_timeout 1s)", d, statusLine(resp))
+	if d > 3*time.Second || statusLine(resp) != "HTTP/1.1 503 Service Unavailable" {
+		t.Errorf("DB 정지 시 세션 조회가 요청 기한 안에 503 으로 끝나지 않음: %v %q", d, statusLine(resp))
+	}
+	// 영향 범위: 풀 크기(4)만큼의 대기 요청이 연결을 모두 쥐면 healthz 외의 모든 요청이 막히는지, 응답 없는 고루틴이 몇 개인지 본다.
+	var hung sync.WaitGroup
+	for i := 0; i < 6; i++ {
+		hung.Add(1)
+		go func() {
+			defer hung.Done()
+			r := raw(t, l.addr, "GET /api/v1/me/qa/whoami HTTP/1.1\r\nHost: x\r\nCookie: "+ck.Name+"="+ck.Value+"\r\nConnection: close\r\n\r\n", 6*time.Second)
+			t.Logf("동시 대기 요청의 결과: %q", statusLine(r))
+		}()
+	}
+	hung.Wait()
+	p.stalled.Store(false)
+	ok := false
+	for i := 0; i < 30 && !ok; i++ {
+		r, _ := get(t, l, "GET", "/api/v1/me/qa/whoami", "", nil, ck)
+		if ok = r.StatusCode == 200; !ok {
+			time.Sleep(200 * time.Millisecond)
+		}
+	}
+	if !ok {
+		t.Error("정지 해제 뒤 복구하지 못함")
+	}
+}
+
+// T6: DB 가 TCP 는 받지만 응답하지 않을 때 serve 기동이 유한한 시간 안에 실패하는가.
+func TestKnownBugQA136_StartupHangsOnSilentDB(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	var held []net.Conn
+	var mu sync.Mutex
+	go func() {
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			mu.Lock()
+			held = append(held, c)
+			mu.Unlock()
+			go io.Copy(io.Discard, c)
+		}
+	}()
+	defer func() {
+		mu.Lock()
+		defer mu.Unlock()
+		for _, c := range held {
+			c.Close()
+		}
+	}()
+	t.Setenv("APP_DATABASE_URL", "postgres://u:p@"+ln.Addr().String()+"/db?sslmode=disable")
+	t.Setenv("APP_COOKIE_SECURE", "false")
+	ctx, cancel := contextWithTimeout(30 * time.Second)
+	defer cancel()
+	start := time.Now()
+	done := make(chan error, 1)
+	go func() { _, err := run(t, ctx, "serve"); done <- err }()
+	select {
+	case err := <-done:
+		d := time.Since(start)
+		t.Logf("무응답 DB 에 대한 기동: %v 뒤 err=%v", d, err)
+		if d > 25*time.Second {
+			t.Errorf("자체 접속 기한 없이 호출자 ctx(30s)가 끝날 때까지 기동이 멈춤: %v (err=%v)", d, err)
+		}
+	case <-time.After(40 * time.Second):
+		t.Error("ctx 취소 뒤에도 기동이 끝나지 않음")
+	}
+}

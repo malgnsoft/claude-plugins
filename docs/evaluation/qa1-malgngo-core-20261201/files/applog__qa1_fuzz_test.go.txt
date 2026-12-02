@@ -1,0 +1,64 @@
+package applog_test
+
+import (
+	"net"
+	"net/netip"
+	"strings"
+	"testing"
+
+	"github.com/hopegiver/malgngo-core/applog"
+)
+
+// 신뢰 밖 직접 연결에서는 XFF 가 결과를 바꾸지 않고, XFF 에서 온 결과는 신뢰 대역 밖의 IP 다.
+func FuzzResolveIP(f *testing.F) {
+	f.Add("10.0.0.1:1234", "1.2.3.4, 10.0.0.2", "10.0.0.0/8")
+	f.Add("203.0.113.9:80", "10.0.0.5", "10.0.0.0/8")
+	f.Add("[::1]:80", "::ffff:1.2.3.4", "::1/128")
+	f.Add("10.0.0.1:1", " , ,", "10.0.0.1/32")
+	f.Fuzz(func(t *testing.T, remote, xff, csv string) {
+		var trusted []netip.Prefix
+		for _, p := range strings.Split(csv, ",") {
+			if pf, err := netip.ParsePrefix(strings.TrimSpace(p)); err == nil {
+				trusted = append(trusted, pf.Masked())
+			}
+		}
+		host := remote
+		if h, _, err := net.SplitHostPort(remote); err == nil {
+			host = h
+		}
+		a, err := netip.ParseAddr(host)
+		if err != nil {
+			return // 실제 연결의 RemoteAddr 호스트는 항상 IP 다
+		}
+		got, direct := applog.ResolveIP(remote, []string{xff}, trusted), applog.ResolveIP(remote, nil, trusted)
+		if strings.Contains(got, "%") {
+			return // 알려진 결함 QA1-27(존 문자열)
+		}
+		in := func(x netip.Addr) bool {
+			for _, p := range trusted {
+				if p.Contains(x.Unmap()) {
+					return true
+				}
+			}
+			return false
+		}
+		if !in(a) && got != direct {
+			t.Fatalf("신뢰 밖 연결에서 XFF 가 결과를 바꿈: %q %q", got, direct)
+		}
+		ga, err := netip.ParseAddr(got)
+		if err != nil || strings.ContainsAny(got, "\r\n\x00") || (got != direct && in(ga)) {
+			t.Fatalf("결과 %q (remote=%q xff=%q)", got, remote, xff)
+		}
+	})
+}
+
+func FuzzMasked(f *testing.F) {
+	for _, s := range []string{"password", "Authorization", "set-cookie", "X-Api-Key", "pass_word", "secrets", "dsn"} {
+		f.Add(s)
+	}
+	f.Fuzz(func(t *testing.T, key string) {
+		if applog.Masked(key) && !applog.Masked("x_"+key+"_y") {
+			t.Fatalf("부분 문자열 규칙 위반: %q", key)
+		}
+	})
+}

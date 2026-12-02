@@ -1,0 +1,278 @@
+package engine_test
+
+// QA-1: 에러 봉투 행렬, 해석 오류의 필드·규칙, 405 Allow, 동시 요청 격리.
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/hopegiver/malgngo-core/errs"
+	"github.com/hopegiver/malgngo-core/route"
+	"github.com/hopegiver/malgngo-core/route/me"
+)
+
+type qaKindReq struct {
+	K string `path:"k"`
+}
+type qaOKOut struct {
+	OK bool `json:"ok"`
+}
+
+func TestQA1_ErrorEnvelopeMatrix(t *testing.T) {
+	const secret = "SECRET-INTERNAL-9a8b7c"
+	type want struct {
+		err       error
+		status    int
+		code, msg string
+		fields    bool
+	}
+	table := map[string]want{
+		"notfound": {errs.New(errs.NotFound, ""), 404, "not_found", "찾을 수 없습니다", false},
+		"msg":      {errs.New(errs.NotFound, "그런 메모는 없습니다"), 404, "not_found", "그런 메모는 없습니다", false},
+		"conflict": {errs.Wrap(errs.Conflict, "", errors.New(secret)), 409, "conflict", "이미 존재하거나 충돌합니다", false},
+		"invalid":  {errs.Wrap(errs.Invalid, "", errors.New(secret)), 400, "invalid", "입력이 올바르지 않습니다", false},
+		"fields":   {errs.InvalidFields(errs.Field{Field: "a", Rule: "r", Message: "m"}), 400, "invalid", "입력이 올바르지 않습니다", true},
+		"forbid":   {errs.New(errs.Forbidden, ""), 403, "forbidden", "권한이 없습니다", false},
+		"unauth":   {errs.New(errs.Unauthenticated, ""), 401, "unauthenticated", "로그인이 필요합니다", false},
+		"rate":     {errs.New(errs.RateLimited, ""), 429, "rate_limited", "요청이 너무 많습니다", false},
+		"unavail":  {errs.Wrap(errs.Unavailable, "", errors.New(secret)), 503, "unavailable", "일시적으로 사용할 수 없습니다", false},
+		"canceled": {errs.New(errs.Canceled, ""), 499, "canceled", "요청이 취소되었습니다", false},
+		"internal": {errs.New(errs.Internal, secret), 500, "internal", "서버 오류가 발생했습니다", false},
+		"internw":  {errs.Wrap(errs.Internal, "", errors.New(secret)), 500, "internal", "서버 오류가 발생했습니다", false},
+		"plain":    {errors.New(secret), 500, "internal", "서버 오류가 발생했습니다", false},
+		"joined":   {fmt.Errorf("a: %w", errors.Join(errors.New(secret), errs.New(errs.Conflict, ""))), 409, "conflict", "이미 존재하거나 충돌합니다", false},
+		"kind200":  {errs.New(errs.Kind(200), secret), 500, "internal", "서버 오류가 발생했습니다", false},
+		"ctxdl":    {fmt.Errorf("%s: %w", secret, context.DeadlineExceeded), 503, "unavailable", "일시적으로 사용할 수 없습니다", false},
+		"ctxc":     {fmt.Errorf("%s: %w", secret, context.Canceled), 499, "canceled", "요청이 취소되었습니다", false},
+	}
+	reg := newReg()
+	me.NewRouter(reg).GET("/k/{k}", func(ctx context.Context, s me.Session, in qaKindReq) (qaOKOut, error) {
+		return qaOKOut{}, table[in.K].err
+	})
+	h, logs := qaServe(t, reg)
+	for k, w := range table {
+		logs.mu.Lock()
+		logs.b.Reset()
+		logs.mu.Unlock()
+		rec := qaDo(h, "GET", "/api/v1/me/k/"+k, "")
+		var env map[string]any
+		if err := json.Unmarshal(rec.Body.Bytes(), &env); err != nil {
+			t.Errorf("%s: 봉투가 JSON 이 아님: %q", k, rec.Body)
+			continue
+		}
+		if rec.Code != w.status || env["code"] != w.code || env["message"] != w.msg {
+			t.Errorf("%s: %d %v (기대 %d %s %q)", k, rec.Code, env, w.status, w.code, w.msg)
+		}
+		det, hasDet := env["details"].(map[string]any)
+		_, detKey := env["details"]
+		switch {
+		case w.status >= 500:
+			if !hasDet || det["request_id"] == nil || det["request_id"] == "" || det["fields"] != nil {
+				t.Errorf("%s: 5xx 는 details.request_id 만: %v", k, env)
+			}
+		case w.fields:
+			if !hasDet || det["fields"] == nil || det["request_id"] != nil {
+				t.Errorf("%s: 필드 details: %v", k, env)
+			}
+		default:
+			if detKey {
+				t.Errorf("%s: details 가 없어야 함(빈 객체 포함): %v", k, env)
+			}
+		}
+		if strings.Contains(rec.Body.String(), "SECRET") {
+			t.Errorf("%s: 응답에 내부 문구: %s", k, rec.Body)
+		}
+		if rec.Header().Get("Cache-Control") != "no-store" || rec.Header().Get("Content-Type") != "application/json; charset=utf-8" {
+			t.Errorf("%s: 헤더 %v", k, rec.Header())
+		}
+		out := logs.String()
+		if (w.status >= 500) != strings.Contains(out, `"level":"ERROR"`) || (w.status >= 500) != strings.Contains(out, `"error"`) {
+			t.Errorf("%s(%d): 로그 수준·원인: %s", k, w.status, out)
+		}
+	}
+}
+
+type qaObj struct {
+	X int `json:"x" validate:"min=1"`
+}
+type qaKV struct {
+	K string `json:"k" validate:"required,max=3"`
+}
+type qaDec struct {
+	ID int64            `path:"id"`
+	A  int              `query:"a"`
+	B  *bool            `query:"b"`
+	C  float64          `query:"c"`
+	D  uint8            `query:"d"`
+	E  string           `query:"e" validate:"max=3"`
+	N  int              `json:"n" validate:"min=0"`
+	O  qaObj            `json:"o"`
+	Q  []qaKV           `json:"q" validate:"max=2"`
+	M  map[string]qaObj `json:"m"`
+}
+type qaDecOut struct {
+	ID int64   `json:"id"`
+	A  int     `json:"a"`
+	B  *bool   `json:"b"`
+	C  float64 `json:"c"`
+	D  uint8   `json:"d"`
+}
+
+func TestQA1_DecodeErrorPrecision(t *testing.T) {
+	reg := newReg()
+	me.NewRouter(reg).PUT("/dc/{id}", func(ctx context.Context, s me.Session, in qaDec) (qaDecOut, error) {
+		return qaDecOut{ID: in.ID, A: in.A, B: in.B, C: in.C, D: in.D}, nil
+	}, route.MaxBody(200))
+	h, _ := qaServe(t, reg)
+	const ok = `{"o":{"x":1}}`
+	pad := func(n int) string { return `{"o":{"x":1}` + strings.Repeat(" ", n-len(ok)) + `}` }
+	for _, c := range []struct {
+		name, q, body string
+		status        int
+		fields        string // "field:rule ..." 순서대로
+	}{
+		{"정상", "5?a=1&b=true&c=1.5&d=255&e=abc", ok, 200, ""}, {"경로 음수", "-5", ok, 200, ""},
+		{"경로 정수 아님", "abc", ok, 400, "id:type"}, {"경로 오버플로", "9223372036854775808", ok, 400, "id:type"}, {"경로 최대", "9223372036854775807", ok, 200, ""},
+		{"쿼리 정수 아님", "1?a=1.5", ok, 400, "a:type"}, {"쿼리 빈 값", "1?a=", ok, 400, "a:type"}, {"불리언 T", "1?b=T", ok, 200, ""},
+		{"불리언 오류", "1?b=maybe", ok, 400, "b:type"}, {"uint8 초과", "1?d=256", ok, 400, "d:type"}, {"uint8 음수", "1?d=-1", ok, 400, "d:type"},
+		{"float 지수", "1?c=1e3", ok, 200, ""}, {"float 범위", "1?c=1e999", ok, 400, "c:type"}, {"중복", "1?a=1&a=2", ok, 400, "a:duplicate"},
+		{"대소문자 다른 이름 무시", "1?A=x", ok, 200, ""}, {"모르는 키 무시", "1?zzz=1", ok, 200, ""},
+		{"길이는 rune", "1?e=%ED%95%9C%EA%B8%80%ED%95%9C", ok, 200, ""}, {"길이 초과", "1?e=abcd", ok, 400, "e:max"},
+		{"형식 오류면 검증 생략", "1?a=x&e=abcd", `{"n":-1,"o":{"x":1}}`, 400, "a:type"}, {"형식 오류 여럿", "1?a=x&d=999", ok, 400, "a:type d:type"},
+		{"본문 형식", "1", `{"n":"x","o":{"x":1}}`, 400, "n:type"}, {"중첩 형식", "1", `{"o":{"x":"s"}}`, 400, "o.x:type"},
+		{"검증 전부", "1", `{"n":-1,"o":{"x":0},"q":[{"k":""},{"k":"abcd"},{"k":"a"}]}`, 400, "n:min o.x:min q:max q[0].k:required q[1].k:max"},
+		{"맵 값 검증", "1", `{"o":{"x":1},"m":{"a":{"x":0}}}`, 400, "m.a.x:min"},
+		{"모르는 필드", "1", `{"o":{"x":1},"zzz":1}`, 400, "zzz:unknown_field"}, {"중첩 모르는 필드", "1", `{"o":{"x":1,"zz":1}}`, 400, "o.zz:unknown_field"},
+		{"배열 안 모르는 필드", "1", `{"o":{"x":1},"q":[{"k":"a","z":1}]}`, 400, "q[].z:unknown_field"},
+		{"맵 안 모르는 필드", "1", `{"o":{"x":1},"m":{"a":{"x":1,"z":1}}}`, 400, "m.a.z:unknown_field"},
+		{"대소문자 다른 키", "1", `{"N":1,"o":{"x":1}}`, 400, "N:unknown_field"}, {"본문으로 path 주입", "1", `{"id":9,"o":{"x":1}}`, 400, "id:unknown_field"},
+		{"중복 키", "1", `{"n":1,"n":2,"o":{"x":1}}`, 400, "n:duplicate_key"}, {"중첩 중복 키", "1", `{"o":{"x":1,"x":2}}`, 400, "o.x:duplicate_key"},
+		{"맵 중복 키", "1", `{"o":{"x":1},"m":{"a":{"x":1},"a":{"x":1}}}`, 400, "m.a:duplicate_key"},
+		{"깨진 JSON", "1", `{"o":`, 400, "(body):json"}, {"닫히지 않은 배열", "1", `{"o":{"x":1},"q":[`, 400, "(body):json"},
+		{"뒤따르는 값", "1", ok + ` ` + ok, 400, "(body):json"}, {"뒤따르는 쓰레기", "1", ok + `x`, 400, "(body):json"},
+		{"상한 경계 200", "1", pad(200), 200, ""}, {"상한 201", "1", pad(201), 413, ""},
+		{"큰 정수", "1", `{"n":9223372036854775808,"o":{"x":1}}`, 400, "n:type"}, {"null 최상위", "1", `null`, 400, "o.x:min"},
+		{"빈 본문", "1", ``, 400, "o.x:min"}, {"공백 본문", "1", "  \n", 400, "o.x:min"},
+	} {
+		w := qaDo(h, "PUT", "/api/v1/me/dc/"+c.q, c.body)
+		var env struct {
+			Code    string `json:"code"`
+			Details *struct {
+				Fields []errs.Field `json:"fields"`
+			} `json:"details"`
+		}
+		if w.Code != 200 {
+			if err := json.Unmarshal(w.Body.Bytes(), &env); err != nil {
+				t.Errorf("%s: 봉투: %s", c.name, w.Body)
+				continue
+			}
+		}
+		if w.Code != c.status || (c.status == 400 && env.Code != "invalid") || (c.status == 413 && env.Code != "payload_too_large") {
+			t.Errorf("%s: %d %s (기대 %d)", c.name, w.Code, w.Body, c.status)
+			continue
+		}
+		var got []string
+		if env.Details != nil {
+			for _, f := range env.Details.Fields {
+				got = append(got, f.Field+":"+f.Rule)
+				if f.Message == "" {
+					t.Errorf("%s: %s message 비어 있음", c.name, f.Field)
+				}
+			}
+		}
+		if strings.Join(got, " ") != c.fields {
+			t.Errorf("%s: 필드 %q (기대 %q)", c.name, strings.Join(got, " "), c.fields)
+		}
+	}
+	w := qaDo(h, "PUT", "/api/v1/me/dc/5?a=7&b=false&c=1.5&d=255", ok)
+	var o qaDecOut
+	if err := json.Unmarshal(w.Body.Bytes(), &o); err != nil || o.ID != 5 || o.A != 7 || o.B == nil || *o.B || o.C != 1.5 || o.D != 255 {
+		t.Errorf("채워진 값: %s", w.Body)
+	}
+}
+
+func TestQA1_AllowHeaderAndHead(t *testing.T) {
+	reg := newReg()
+	routes(reg)
+	h, _ := qaServe(t, reg)
+	allow := func(method, path string) (int, string) {
+		w := qaDo(h, method, path, "")
+		return w.Code, w.Header().Get("Allow")
+	}
+	set := func(s string) map[string]bool {
+		m := map[string]bool{}
+		for _, a := range strings.Split(s, ",") {
+			m[strings.TrimSpace(a)] = true
+		}
+		return m
+	}
+	if code, a := allow("PATCH", "/api/v1/me/items/1"); code != 405 || len(set(a)) != 4 || !set(a)["GET"] || !set(a)["HEAD"] || !set(a)["PUT"] || !set(a)["DELETE"] {
+		t.Errorf("/items/{id}: %d %q", code, a)
+	}
+	if code, a := allow("DELETE", "/api/v1/me/items"); code != 405 || len(set(a)) != 3 || !set(a)["POST"] {
+		t.Errorf("/items: %d %q", code, a)
+	}
+	for _, m := range []string{"OPTIONS", "TRACE", "CONNECT"} {
+		w := qaDo(h, m, "/api/v1/me/items", "")
+		if (w.Code != 405 && w.Code != 404) || !strings.Contains(w.Body.String(), `"code"`) || w.Header().Get("Access-Control-Allow-Origin") != "" || w.Header().Get("Access-Control-Allow-Methods") != "" {
+			t.Errorf("%s: %d %v %s", m, w.Code, w.Header(), w.Body)
+		}
+	}
+	if w := qaDo(h, "GET", "/api/v1/me/nope", ""); w.Code != 404 || w.Header().Get("Allow") != "" {
+		t.Errorf("404: %d %q", w.Code, w.Header().Get("Allow"))
+	}
+}
+
+type qaCC struct {
+	ID int64    `path:"id"`
+	Q  string   `query:"q" validate:"max=40"`
+	S  string   `json:"s" validate:"max=40"`
+	L  []string `json:"l" validate:"max=5"`
+}
+type qaCCOut struct {
+	ID int64    `json:"id"`
+	Q  string   `json:"q"`
+	S  string   `json:"s"`
+	L  []string `json:"l"`
+}
+
+// 수천 건의 동시 요청에서 요청 간 값이 섞이지 않고 -race 에서 경합이 없다. OpenAPI 동시 생성은 결정적이다.
+func TestQA1_ConcurrentRequestsNoCrossTalk(t *testing.T) {
+	reg := newReg()
+	me.NewRouter(reg).PUT("/cc/{id}", func(ctx context.Context, s me.Session, in qaCC) (qaCCOut, error) {
+		return qaCCOut{ID: in.ID, Q: in.Q, S: in.S, L: in.L}, nil
+	})
+	h, _ := qaServe(t, reg)
+	first, err := reg.OpenAPI()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var wg sync.WaitGroup
+	for g := 0; g < 48; g++ {
+		wg.Add(1)
+		go func(g int) {
+			defer wg.Done()
+			if g%8 == 0 {
+				if b, err := reg.OpenAPI(); err != nil || string(b) != string(first) {
+					t.Errorf("동시 OpenAPI 결과가 다름: %v", err)
+				}
+			}
+			for i := 0; i < 60; i++ {
+				id, q := int64(g*1000+i+1), fmt.Sprintf("q%d_%d", g, i)
+				body := fmt.Sprintf(`{"s":%q,"l":[%q]}`, q+"s", q+"l")
+				w := qaDo(h, "PUT", fmt.Sprintf("/api/v1/me/cc/%d?q=%s", id, q), body)
+				var o qaCCOut
+				if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &o) != nil || o.ID != id || o.Q != q || o.S != q+"s" || len(o.L) != 1 || o.L[0] != q+"l" {
+					t.Errorf("g=%d i=%d: %d %s", g, i, w.Code, w.Body)
+					return
+				}
+			}
+		}(g)
+	}
+	wg.Wait()
+}

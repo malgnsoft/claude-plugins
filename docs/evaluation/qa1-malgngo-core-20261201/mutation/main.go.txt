@@ -1,0 +1,262 @@
+// qa1mut: AST 기반 변이 시험기. 사본 저장소의 한 파일에 변이를 하나씩 적용해 지정 패키지 시험을 돌리고 생존 변이를 보고한다.
+// 연산자: 비교 경계·반전, && ||, + -, 정수 상수 ±1, if 조건 false/true, 호출문 삭제, case 본문 삭제, return err->nil, return bool 반전.
+// 공유 PostgreSQL 의 연결 실패 같은 환경 오류는 재시도하고 "죽음" 으로 세지 않는다.
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"flag"
+	"fmt"
+	"go/ast"
+	"go/parser"
+	"go/printer"
+	"go/token"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"time"
+)
+
+type mut struct {
+	ID    int    `json:"id"`
+	File  string `json:"file"`
+	Line  int    `json:"line"`
+	Col   int    `json:"col"`
+	Op    string `json:"op"`
+	Desc  string `json:"desc"`
+	apply func() (undo func())
+}
+
+type result struct {
+	mut
+	Status string `json:"status"`
+	Detail string `json:"detail,omitempty"`
+}
+
+var swap = map[token.Token]token.Token{
+	token.LSS: token.LEQ, token.LEQ: token.LSS, token.GTR: token.GEQ, token.GEQ: token.GTR, token.EQL: token.NEQ, token.NEQ: token.EQL,
+	token.LAND: token.LOR, token.LOR: token.LAND, token.ADD: token.SUB, token.SUB: token.ADD,
+}
+
+func collect(fset *token.FileSet, f *ast.File, rel string) []mut {
+	var ms []mut
+	add := func(pos token.Pos, op, desc string, apply func() func()) {
+		p := fset.Position(pos)
+		ms = append(ms, mut{ID: len(ms), File: rel, Line: p.Line, Col: p.Column, Op: op, Desc: desc, apply: apply})
+	}
+	ast.Inspect(f, func(n ast.Node) bool {
+		switch x := n.(type) {
+		case *ast.BinaryExpr:
+			if to, ok := swap[x.Op]; ok {
+				from := x.Op
+				add(x.OpPos, "binop", from.String()+" -> "+to.String(), func() func() { x.Op = to; return func() { x.Op = from } })
+			}
+		case *ast.IfStmt:
+			c := x.Cond
+			for _, v := range []string{"false", "true"} {
+				v := v
+				add(x.If, "if->"+v, "if 조건을 "+v+" 로", func() func() { x.Cond = ast.NewIdent(v); return func() { x.Cond = c } })
+			}
+		case *ast.BasicLit:
+			if x.Kind == token.INT {
+				v := x.Value
+				if n, err := strconv.ParseInt(strings.ReplaceAll(v, "_", ""), 0, 64); err == nil && !strings.ContainsAny(v, "xXoObB") {
+					for _, d := range []int64{1, -1} {
+						if d < 0 && n <= 0 {
+							continue
+						}
+						nv := strconv.FormatInt(n+d, 10)
+						add(x.Pos(), "const", v+" -> "+nv, func() func() { x.Value = nv; return func() { x.Value = v } })
+					}
+				}
+			}
+		case *ast.BlockStmt:
+			for i, s := range x.List {
+				i, s := i, s
+				if es, ok := s.(*ast.ExprStmt); ok {
+					if _, isCall := es.X.(*ast.CallExpr); isCall {
+						add(s.Pos(), "stmt-del", "호출문 삭제", func() func() {
+							x.List[i] = &ast.EmptyStmt{Semicolon: s.Pos()}
+							return func() { x.List[i] = s }
+						})
+					}
+				}
+			}
+		case *ast.CaseClause:
+			if len(x.Body) > 0 {
+				body := x.Body
+				add(x.Pos(), "case-del", "case 본문 삭제", func() func() { x.Body = nil; return func() { x.Body = body } })
+			}
+		case *ast.ReturnStmt:
+			if len(x.Results) > 0 {
+				idx := len(x.Results) - 1
+				last := x.Results[idx]
+				if id, ok := last.(*ast.Ident); ok {
+					if id.Name == "err" {
+						add(x.Pos(), "return-err", "return 의 err 를 nil 로", func() func() { x.Results[idx] = ast.NewIdent("nil"); return func() { x.Results[idx] = last } })
+					}
+					if len(x.Results) == 1 && (id.Name == "true" || id.Name == "false") {
+						to := map[string]string{"true": "false", "false": "true"}[id.Name]
+						add(x.Pos(), "return-bool", "return "+id.Name+" -> "+to, func() func() { x.Results[0] = ast.NewIdent(to); return func() { x.Results[0] = last } })
+					}
+				}
+			}
+		}
+		return true
+	})
+	return ms
+}
+
+func main() {
+	repo := flag.String("repo", "", "모듈 루트")
+	file := flag.String("file", "", "변이할 파일(repo 상대)")
+	pkgs := flag.String("pkgs", "", "시험 패키지(공백 구분)")
+	dir := flag.String("dir", "", "go test 실행 디렉터리")
+	list := flag.Bool("list", false, "변이 목록만")
+	only := flag.String("only", "", "쉼표 구분 ID 만")
+	out := flag.String("out", "", "결과 jsonl")
+	runRe := flag.String("run", "", "go test -run 정규식")
+	flag.Parse()
+	runPattern = *runRe
+	path := filepath.Join(*repo, *file)
+	orig, err := os.ReadFile(path)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(2)
+	}
+	fset := token.NewFileSet()
+	f, err := parser.ParseFile(fset, path, orig, parser.ParseComments)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(2)
+	}
+	ms := collect(fset, f, *file)
+	if *list {
+		for _, m := range ms {
+			fmt.Printf("%d\t%s:%d:%d\t%s\t%s\n", m.ID, m.File, m.Line, m.Col, m.Op, m.Desc)
+		}
+		return
+	}
+	pick := map[int]bool{}
+	for _, s := range strings.Split(*only, ",") {
+		if n, err := strconv.Atoi(s); err == nil {
+			pick[n] = true
+		}
+	}
+	wd := *repo
+	if *dir != "" {
+		wd = *dir
+	}
+	var of *os.File
+	if *out != "" {
+		of, _ = os.OpenFile(*out, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644)
+		defer of.Close()
+	}
+	if st, d := runTests(wd, *pkgs, 5*time.Minute); st != "survived" {
+		fmt.Fprintf(os.Stderr, "기준 실행이 통과하지 않음(%s): %s\n", st, d)
+		fmt.Printf("BASELINE-FAIL %s %s\n", *file, d)
+		os.Exit(3)
+	}
+	count := map[string]int{}
+	defer os.WriteFile(path, orig, 0o644)
+	for _, m := range ms {
+		if len(pick) > 0 && !pick[m.ID] {
+			continue
+		}
+		undo := m.apply()
+		var b bytes.Buffer
+		cfg := printer.Config{Mode: printer.UseSpaces | printer.TabIndent, Tabwidth: 8}
+		err := cfg.Fprint(&b, fset, f)
+		undo()
+		r := result{mut: m}
+		if err != nil {
+			r.Status, r.Detail = "invalid", err.Error()
+		} else {
+			_ = os.WriteFile(path, b.Bytes(), 0o644)
+			r.Status, r.Detail = runTests(wd, *pkgs, 90*time.Second)
+			_ = os.WriteFile(path, orig, 0o644)
+		}
+		count[r.Status]++
+		line := fmt.Sprintf("%-9s %s:%d:%d %-10s %s", r.Status, m.File, m.Line, m.Col, m.Op, m.Desc)
+		fmt.Println(line)
+		if of != nil {
+			j, _ := json.Marshal(r)
+			of.Write(append(j, '\n'))
+		}
+	}
+	k := count["killed"] + count["timeout"]
+	tot := k + count["survived"]
+	pct := 0.0
+	if tot > 0 {
+		pct = 100 * float64(k) / float64(tot)
+	}
+	fmt.Printf("SUMMARY %s killed=%d (timeout %d) survived=%d invalid=%d env=%d kill=%.1f%%\n", *file, k, count["timeout"], count["survived"], count["invalid"], count["env"], pct)
+}
+
+var runPattern string
+
+func envError(s string) bool {
+	for _, m := range []string{"테스트 DB 접속 실패", "격리 DB 생성 실패", "스키마 생성 실패", "failed to connect to", "remaining connection slots", "too many clients"} {
+		if strings.Contains(s, m) {
+			return true
+		}
+	}
+	return false
+}
+
+func runTests(wd, pkgs string, timeout time.Duration) (string, string) {
+	for try := 0; ; try++ {
+		ctx, cancel := context.WithTimeout(context.Background(), timeout)
+		args := []string{"test", "-count=1", "-p", "1", "-failfast", "-timeout", "60s"}
+		if runPattern != "" {
+			args = append(args, "-run", runPattern)
+		}
+		args = append(args, strings.Fields(pkgs)...)
+		cmd := exec.CommandContext(ctx, "go", args...)
+		cmd.Dir = wd
+		cmd.Env = append(os.Environ(), "GOMAXPROCS=2", "MALGNGO_TEST_ENGINES=pg,sqlite")
+		cmd.WaitDelay = 5 * time.Second
+		out, err := cmd.CombinedOutput()
+		timedOut := ctx.Err() != nil
+		cancel()
+		s := string(out)
+		switch {
+		case timedOut:
+			return "timeout", "시간 초과"
+		case err == nil:
+			return "survived", ""
+		case strings.Contains(s, "[build failed]") || strings.Contains(s, "[setup failed]") || strings.Contains(s, "declared and not used") || strings.Contains(s, "imported and not used"):
+			return "invalid", first(s)
+		case envError(s):
+			if try < 30 {
+				time.Sleep(5 * time.Second)
+				continue
+			}
+			return "env", first(s)
+		}
+		return "killed", first(s)
+	}
+}
+
+func first(s string) string {
+	var keep []string
+	lines := strings.Split(s, "\n")
+	for i, l := range lines {
+		if strings.Contains(l, "--- FAIL") || strings.HasPrefix(l, "panic") {
+			keep = append(keep, strings.TrimSpace(l))
+			if i+1 < len(lines) {
+				keep = append(keep, strings.TrimSpace(lines[i+1]))
+			}
+			break
+		}
+	}
+	r := strings.Join(keep, " | ")
+	if len(r) > 300 {
+		r = r[:300]
+	}
+	return r
+}

@@ -1,0 +1,55 @@
+ok  	github.com/hopegiver/malgngo-core/app	35.026s
+?   	github.com/hopegiver/malgngo-core/app/apptest	[no test files]
+ok  	github.com/hopegiver/malgngo-core/app/internal/assemble	1.538s
+?   	github.com/hopegiver/malgngo-core/app/internal/fixture	[no test files]
+?   	github.com/hopegiver/malgngo-core/app/internal/fixture/api/me/things	[no test files]
+?   	github.com/hopegiver/malgngo-core/app/internal/fixture/api/public/hello	[no test files]
+?   	github.com/hopegiver/malgngo-core/app/internal/fixture/migrations	[no test files]
+?   	github.com/hopegiver/malgngo-core/app/internal/fixture/store	[no test files]
+?   	github.com/hopegiver/malgngo-core/app/internal/qafixture	[no test files]
+?   	github.com/hopegiver/malgngo-core/app/internal/qafixture/api/me/qa	[no test files]
+?   	github.com/hopegiver/malgngo-core/app/internal/qafixture/api/public/qapub	[no test files]
+?   	github.com/hopegiver/malgngo-core/app/internal/vulnfixture	[no test files]
+?   	github.com/hopegiver/malgngo-core/app/internal/vulnfixture/api/me/things	[no test files]
+ok  	github.com/hopegiver/malgngo-core/applog	1.459s
+ok  	github.com/hopegiver/malgngo-core/auth	1.833s
+ok  	github.com/hopegiver/malgngo-core/clock	1.384s
+ok  	github.com/hopegiver/malgngo-core/config	2.075s
+ok  	github.com/hopegiver/malgngo-core/dbx	1.672s
+ok  	github.com/hopegiver/malgngo-core/dbx/dbxtest	1.483s
+?   	github.com/hopegiver/malgngo-core/dbx/internal/enginetest	[no test files]
+ok  	github.com/hopegiver/malgngo-core/dbx/internal/retry	1.390s
+ok  	github.com/hopegiver/malgngo-core/dbx/internal/stdsql	1.530s
+?   	github.com/hopegiver/malgngo-core/dbx/internal/stmtguard	[no test files]
+ok  	github.com/hopegiver/malgngo-core/dbx/internal/txscope	1.391s
+?   	github.com/hopegiver/malgngo-core/dbx/internal/zonefixture/api/public/when	[no test files]
+ok  	github.com/hopegiver/malgngo-core/dbx/mysql	1.685s
+?   	github.com/hopegiver/malgngo-core/dbx/mysql/mysqltest	[no test files]
+ok  	github.com/hopegiver/malgngo-core/dbx/pg	8.889s
+?   	github.com/hopegiver/malgngo-core/dbx/spi	[no test files]
+ok  	github.com/hopegiver/malgngo-core/dbx/sqlite	7.541s
+?   	github.com/hopegiver/malgngo-core/dbx/sqlite/sqlitetest	[no test files]
+ok  	github.com/hopegiver/malgngo-core/errs	1.405s
+ok  	github.com/hopegiver/malgngo-core/internal/apisurface	1.441s
+ok  	github.com/hopegiver/malgngo-core/internal/dbval	1.392s
+ok  	github.com/hopegiver/malgngo-core/internal/dsnparam	1.389s
+?   	github.com/hopegiver/malgngo-core/internal/engineof	[no test files]
+?   	github.com/hopegiver/malgngo-core/internal/reqpath	[no test files]
+ok  	github.com/hopegiver/malgngo-core/internal/sqltext	1.438s
+?   	github.com/hopegiver/malgngo-core/internal/wire	[no test files]
+ok  	github.com/hopegiver/malgngo-core/migrate	1.749s
+ok  	github.com/hopegiver/malgngo-core/page	1.413s
+ok  	github.com/hopegiver/malgngo-core/qa2	44.291s
+ok  	github.com/hopegiver/malgngo-core/route	4.586s
+ok  	github.com/hopegiver/malgngo-core/route/internal/engine	2.894s
+?   	github.com/hopegiver/malgngo-core/route/internal/engine/internal/db/sqlc	[no test files]
+ok  	github.com/hopegiver/malgngo-core/route/me	1.460s [no tests to run]
+ok  	github.com/hopegiver/malgngo-core/route/public	1.461s
+ok  	github.com/hopegiver/malgngo-core/route/routetest	1.513s [no tests to run]
+?   	github.com/hopegiver/malgngo-core/route/routetest/fake	[no test files]
+ok  	github.com/hopegiver/malgngo-core/server	2.290s
+?   	github.com/hopegiver/malgngo-core/sqlcstd	[no test files]
+ok  	github.com/hopegiver/malgngo-core/check	1.730s
+?   	github.com/hopegiver/malgngo-core/check/cmd/malgngo-check	[no test files]
+ok  	github.com/hopegiver/malgngo-core/check/internal/checks	27.969s
+EXIT 0

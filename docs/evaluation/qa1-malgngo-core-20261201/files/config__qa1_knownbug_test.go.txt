@@ -1,0 +1,45 @@
+//go:build knownbug
+
+package config_test
+
+import (
+	"testing"
+
+	"github.com/hopegiver/malgngo-core/config"
+)
+
+func loadWith(m map[string]string) error {
+	base := map[string]string{"APP_ENV": "prod", "APP_COOKIE_SECURE": "true", "APP_DATABASE_URL": "postgres://u:rock-solid-77@h/db"}
+	for k, v := range m {
+		base[k] = v
+	}
+	l := config.FromMap(base)
+	config.LoadServer(l)
+	return l.Err()
+}
+
+// KNOWN-BUG QA1-24: 키워드 형식 DSN 의 기본 비밀번호는 prod 검사를 통과한다.
+func TestKnownBugQA124_KeywordDSNDefaultPasswordAccepted(t *testing.T) {
+	if err := loadWith(map[string]string{"APP_DATABASE_URL": "host=h user=u password=changeme dbname=d"}); err == nil {
+		t.Error("prod 에서 password=changeme 키워드 DSN 이 수락됨")
+	}
+}
+
+// KNOWN-BUG QA1-25: 모든 주소를 신뢰 프록시로 두는 설정이 prod 에서 수락된다.
+func TestKnownBugQA125_TrustEveryProxyAccepted(t *testing.T) {
+	for _, v := range []string{"0.0.0.0/0", "::/0"} {
+		if err := loadWith(map[string]string{"APP_TRUSTED_PROXIES": v}); err == nil {
+			t.Errorf("prod 에서 APP_TRUSTED_PROXIES=%s 가 수락됨(XFF 위조 가능)", v)
+		}
+	}
+}
+
+// KNOWN-BUG QA1-38: APP_TIMEZONE 이 IANA 이름을 정확히 검증하지 않는다. 대소문자가 틀린 이름이 macOS(대소문자 무시 파일시스템)에서는
+// 통과한다(리눅스에서는 거부될 것으로 추정 — 이 Mac 에서는 확인할 수 없음). posixrules·Factory 같은 비지역 항목도 통과한다.
+func TestKnownBugQA138_TimezoneNameNotStrict(t *testing.T) {
+	for _, z := range []string{"asia/seoul", "ASIA/SEOUL", "posixrules", "Factory"} {
+		if err := loadWith(map[string]string{"APP_TIMEZONE": z}); err == nil {
+			t.Errorf("APP_TIMEZONE=%q 가 수락됨", z)
+		}
+	}
+}

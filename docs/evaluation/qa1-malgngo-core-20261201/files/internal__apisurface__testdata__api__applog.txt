@@ -1,0 +1,10 @@
+// package github.com/hopegiver/malgngo-core/applog
+func Access(lg *slog.Logger, trusted []netip.Prefix) func(http.Handler) http.Handler
+func ClientIP(r *http.Request) string
+func Info(ctx context.Context) *ReqInfo
+func Masked(key string) bool
+func New(w io.Writer) *slog.Logger
+func RequestID(ctx context.Context) string
+func ResolveIP(remote string, xff []string, trusted []netip.Prefix) string
+func WithInfo(ctx context.Context, ri *ReqInfo) context.Context
+type ReqInfo struct { RequestID string; Pattern string; Target string; Actor string; IP string; Err error; Stack string }

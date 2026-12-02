@@ -1,0 +1,313 @@
+package auth_test
+
+// QA-1: 만료 경계·갱신 억제·기본값·ID 해석·고정 방지·DB 장애 fail-closed·동시성.
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/hopegiver/malgngo-core/applog"
+	"github.com/hopegiver/malgngo-core/auth"
+	"github.com/hopegiver/malgngo-core/clock"
+	"github.com/hopegiver/malgngo-core/dbx/dbxtest"
+	"github.com/hopegiver/malgngo-core/dbx/spi"
+)
+
+var qaT0 = time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+
+func TestQA1_ExpiryBoundaries(t *testing.T) {
+	ctx := context.Background()
+	clk := clock.NewFake(qaT0)
+	m := mgr(t, dbxtest.Engine(t, nil).Core(), clk, auth.Config{Idle: 10 * time.Minute, Max: time.Hour})
+	var id string
+	ok := func() bool {
+		_, ok, err := m.Resolve(ctx, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return ok
+	}
+	id, _ = m.Issue(ctx, "u")
+	clk.Advance(10 * time.Minute)
+	if !ok() {
+		t.Fatal("유휴 정확히 Idle 은 유효")
+	}
+	clk.Advance(10*time.Minute + time.Microsecond)
+	if ok() || ok() {
+		t.Fatal("유휴 초과는 만료(부활 없음)")
+	}
+	id, _ = m.Issue(ctx, "u")
+	for i := 0; i < 6; i++ {
+		clk.Advance(9 * time.Minute)
+		if !ok() {
+			t.Fatalf("%d 번째 활동에서 끊김", i)
+		}
+	}
+	clk.Advance(5*time.Minute + 59*time.Second)
+	if !ok() {
+		t.Fatal("Max 직전")
+	}
+	clk.Advance(time.Second)
+	if ok() {
+		t.Fatal("정확히 Max 는 만료")
+	}
+}
+
+func TestQA1_DefaultsAndLastSeenThrottle(t *testing.T) {
+	ctx := context.Background()
+	clk := clock.NewFake(qaT0)
+	core := dbxtest.Engine(t, nil).Core()
+	m := mgr(t, core, clk, auth.Config{})
+	id, _ := m.Issue(ctx, "u")
+	var created, last, exp time.Time
+	row := func() {
+		if err := core.QueryRow(ctx, `SELECT created_at,last_seen_at,expires_at FROM core_sessions`).Scan(&created, &last, &exp); err != nil {
+			t.Fatal(err)
+		}
+	}
+	res := func() bool { _, ok, _ := m.Resolve(ctx, id); return ok }
+	row()
+	if !exp.Equal(created.Add(12*time.Hour)) || !last.Equal(created) {
+		t.Errorf("기본 Max 12h: %v %v %v", created, last, exp)
+	}
+	clk.Advance(time.Minute)
+	res()
+	row()
+	if !last.Equal(created) {
+		t.Errorf("정확히 1분에는 갱신하지 않음: %v", last)
+	}
+	clk.Advance(time.Second)
+	res()
+	row()
+	if !last.Equal(created.Add(61 * time.Second)) {
+		t.Errorf("1분 초과 후 갱신: %v", last)
+	}
+	clk.Advance(30 * time.Minute)
+	if !res() {
+		t.Error("기본 Idle 30분(경계)")
+	}
+	clk.Advance(30*time.Minute + time.Second)
+	if res() {
+		t.Error("기본 Idle 30분 초과")
+	}
+	m2 := mgr(t, core, clk, auth.Config{Idle: -time.Second, Max: -time.Second})
+	id2, _ := m2.Issue(ctx, "u2")
+	clk.Advance(20 * time.Minute)
+	if _, ok, _ := m2.Resolve(ctx, id2); !ok {
+		t.Error("음수 설정은 기본값으로 대체")
+	}
+}
+
+func TestQA1_BindIDAndIssueBounds(t *testing.T) {
+	for id, ok := range map[string]bool{"1": true, "9223372036854775807": true, "4611686018427387904": true, "9223372036854775808": false, "0": false, "-1": false,
+		"+1": false, "01": false, " 1": false, "1 ": false, "1e3": false, "0x1": false, "": false, "１": false, "1_0": false} {
+		s, err := auth.Session{UserID: id, Kind: auth.KindUser}.BindID(auth.IDInt64)
+		if (err == nil) != ok {
+			t.Errorf("BindID(%q): %v", id, err)
+		}
+		if err != nil && s != (auth.Session{}) {
+			t.Errorf("실패한 BindID 가 값을 남김: %+v", s)
+		}
+	}
+	if auth.IDInt64 == auth.IDString || auth.IDInt64 == 0 || auth.IDString == 0 {
+		t.Error("IDKind 상수")
+	}
+	if _, err := (auth.Session{UserID: "x"}).BindID(auth.IDString); err != nil {
+		t.Error(err)
+	}
+	m := mgr(t, dbxtest.Engine(t, nil).Core(), clock.System, auth.Config{})
+	ctx := context.Background()
+	for id, ok := range map[string]bool{"": false, strings.Repeat("x", 128): true, strings.Repeat("x", 129): false, "한글-ID": true} {
+		if _, err := m.Issue(ctx, id); (err == nil) != ok {
+			t.Errorf("Issue(len %d): %v", len(id), err)
+		}
+	}
+	seen := map[string]bool{}
+	var mu sync.Mutex
+	var wg sync.WaitGroup
+	for i := 0; i < 100; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			id, err := m.Issue(ctx, "u")
+			mu.Lock()
+			defer mu.Unlock()
+			if err != nil || seen[id] || len(id) != 43 || strings.ContainsAny(id, "+/=") {
+				t.Errorf("세션 ID: %q %v", id, err)
+			}
+			seen[id] = true
+		}()
+	}
+	wg.Wait()
+}
+
+func TestQA1_CookiesRotateLogout(t *testing.T) {
+	ctx := context.Background()
+	core := dbxtest.Engine(t, nil).Core()
+	for _, c := range []struct {
+		kind   auth.Kind
+		secure bool
+		name   string
+	}{{auth.KindUser, true, "__Host-sid"}, {auth.KindUser, false, "sid"}, {auth.KindStaff, true, "__Host-staff_sid"}, {auth.KindStaff, false, "staff_sid"}} {
+		m := mgr(t, core, clock.System, auth.Config{Kind: c.kind, Secure: c.secure})
+		ck, cl := m.Cookie("v"), m.ClearCookie()
+		if m.CookieName() != c.name || m.Kind() != c.kind || ck.Path != "/" || ck.Domain != "" || !ck.HttpOnly || ck.Secure != c.secure || ck.SameSite != http.SameSiteLaxMode || ck.MaxAge != 12*3600 {
+			t.Errorf("%v %v: %+v", c.kind, c.secure, ck)
+		}
+		if cl.MaxAge != -1 || cl.Value != "" || cl.Name != c.name || cl.Path != "/" || !cl.Expires.Equal(time.Unix(0, 0)) {
+			t.Errorf("삭제 쿠키: %+v", cl)
+		}
+	}
+	if _, err := auth.NewManager(core, clock.System, auth.Config{Kind: "admin"}); err == nil || auth.DefaultCookie("nope") != "" {
+		t.Error("알 수 없는 kind")
+	}
+	m := mgr(t, core, clock.System, auth.Config{})
+	count := func() (n int) {
+		if err := core.QueryRow(ctx, `SELECT count(*) FROM core_sessions`).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return
+	}
+	id, err := m.Rotate(ctx, httptest.NewRequest("GET", "/", nil), "u")
+	if err != nil || id == "" || count() != 1 {
+		t.Fatalf("쿠키 없는 Rotate: %v %d", err, count())
+	}
+	req := httptest.NewRequest("GET", "/", nil)
+	req.AddCookie(&http.Cookie{Name: m.CookieName(), Value: ""})
+	if _, err := m.Rotate(ctx, req, "u"); err != nil || count() != 2 {
+		t.Fatalf("빈 쿠키 Rotate: %v %d", err, count())
+	}
+	req = httptest.NewRequest("GET", "/", nil)
+	req.AddCookie(m.Cookie(id))
+	nid, err := m.Rotate(ctx, req, "u")
+	if err != nil || nid == id || count() != 2 {
+		t.Fatalf("고정 방지: %v rows=%d", err, count())
+	}
+	if _, ok, _ := m.Resolve(ctx, id); ok {
+		t.Error("이전 세션이 폐기되지 않음")
+	}
+	w := httptest.NewRecorder()
+	if err := m.Login(ctx, w, httptest.NewRequest("GET", "/", nil), "u2"); err != nil {
+		t.Fatal(err)
+	}
+	if sc := w.Result().Cookies(); len(sc) != 1 || !sc[0].HttpOnly || sc[0].Value == "" || w.Header().Get("Cache-Control") != "no-store" {
+		t.Errorf("Login: %v %v", sc, w.Header())
+	}
+	w = httptest.NewRecorder()
+	if err := m.Logout(w, httptest.NewRequest("GET", "/", nil)); err != nil || len(w.Result().Cookies()) != 1 || w.Result().Cookies()[0].MaxAge >= 0 {
+		t.Errorf("쿠키 없는 Logout: %v", err)
+	}
+}
+
+func TestQA1_ClosedEngineFailClosed(t *testing.T) {
+	eng := dbxtest.Engine(t, nil)
+	m := mgr(t, eng.Core(), clock.System, auth.Config{})
+	ctx := context.Background()
+	id, _ := m.Issue(ctx, "u")
+	eng.Close()
+	req := httptest.NewRequest("GET", "/x", nil)
+	req.AddCookie(m.Cookie(id))
+	if _, err := m.Issue(ctx, "u"); err == nil {
+		t.Error("Issue")
+	}
+	if _, ok, err := m.Resolve(ctx, id); err == nil || ok {
+		t.Error("Resolve 가 DB 오류를 삼킴")
+	}
+	if m.Revoke(ctx, id) == nil || m.RevokeUser(ctx, "u") == nil {
+		t.Error("Revoke")
+	}
+	if _, err := m.Purge(ctx); err == nil {
+		t.Error("Purge")
+	}
+	if _, err := m.Rotate(ctx, req, "u"); err == nil {
+		t.Error("Rotate")
+	}
+	w := httptest.NewRecorder()
+	if m.Login(ctx, w, req, "u") == nil || len(w.Header().Values("Set-Cookie")) != 0 {
+		t.Error("실패한 Login 이 쿠키를 설정함")
+	}
+	if m.Logout(httptest.NewRecorder(), req) == nil {
+		t.Error("Logout 오류 삼킴")
+	}
+	called := false
+	rec := httptest.NewRecorder()
+	ri := &applog.ReqInfo{RequestID: "rid"}
+	m.Middleware(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { called = true })).ServeHTTP(rec, req.WithContext(applog.WithInfo(req.Context(), ri)))
+	var env struct {
+		Code, Message string
+		Details       struct {
+			RequestID string `json:"request_id"`
+		}
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &env); err != nil || env.Code != "unavailable" || env.Message == "" || env.Details.RequestID != "rid" {
+		t.Errorf("503 봉투: %s %v", rec.Body, err)
+	}
+	if called || rec.Code != 503 || ri.Err == nil || rec.Header().Get("Cache-Control") != "no-store" || rec.Header().Get("Content-Type") != "application/json; charset=utf-8" || strings.Contains(rec.Body.String(), id) {
+		t.Errorf("fail-closed: called=%v %d %v", called, rec.Code, rec.Header())
+	}
+}
+
+func TestQA1_ConcurrentResolveRevokePurge(t *testing.T) {
+	ctx := context.Background()
+	clk := clock.NewFake(qaT0)
+	m := mgr(t, dbxtest.Engine(t, nil).Core(), clk, auth.Config{Idle: time.Minute, Max: time.Hour})
+	id, _ := m.Issue(ctx, "u")
+	var wg sync.WaitGroup
+	for i := 0; i < 80; i++ {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			var err error
+			switch i % 4 {
+			case 0:
+				_, _, err = m.Resolve(ctx, id)
+			case 1:
+				clk.Advance(30 * time.Second)
+			case 2:
+				err = m.Revoke(ctx, id)
+			case 3:
+				_, err = m.Purge(ctx)
+			}
+			if err != nil {
+				t.Error(err)
+			}
+		}(i)
+	}
+	wg.Wait()
+}
+
+// 이전 세션 폐기가 실패하면 새 세션을 발급하지 않는다(폐기 실패를 삼키면 고정된 세션이 살아남는다).
+type failDelete struct{ spi.Core }
+
+func (f failDelete) Exec(ctx context.Context, q string, args ...any) (int64, error) {
+	if strings.HasPrefix(q, "DELETE") {
+		return 0, errors.New("delete failed")
+	}
+	return f.Core.Exec(ctx, q, args...)
+}
+
+func TestQA1_RotateFailsWhenRevokeFails(t *testing.T) {
+	ctx := context.Background()
+	core := dbxtest.Engine(t, nil).Core()
+	m := mgr(t, failDelete{core}, clock.System, auth.Config{})
+	old, err := m.Issue(ctx, "u")
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := httptest.NewRequest("GET", "/", nil)
+	req.AddCookie(m.Cookie(old))
+	if id, err := m.Rotate(ctx, req, "u"); err == nil || id != "" {
+		t.Errorf("폐기 실패가 삼켜짐: %q %v", id, err)
+	}
+	var n int
+	if err := core.QueryRow(ctx, `SELECT count(*) FROM core_sessions`).Scan(&n); err != nil || n != 1 {
+		t.Errorf("새 세션이 발급됨: %d %v", n, err)
+	}
+}

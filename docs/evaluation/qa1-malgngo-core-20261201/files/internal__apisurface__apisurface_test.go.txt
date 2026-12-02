@@ -1,0 +1,267 @@
+// Package apisurface 는 공개 패키지의 "공개 표면"(내보낸 식별자와 시그니처)을 골든 파일과 대조한다.
+// 의도하지 않은 공개 API 추가·삭제·시그니처 변경이 시험 실패로 드러난다. 의도한 변경이면 UPDATE_API=1 로 골든을 갱신하고
+// 그 diff 를 리뷰한다(docs/VERSIONING.md). 표면은 go/parser·go/printer 로 소스에서 뽑는다(비공개 멤버·본문·주석 제외).
+package apisurface
+
+import (
+	"bytes"
+	"fmt"
+	"go/ast"
+	"go/parser"
+	"go/printer"
+	"go/token"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"testing"
+)
+
+const modulePath = "github.com/hopegiver/malgngo-core"
+
+// packages 는 internal·testdata·cmd 를 뺀 모든 패키지 폴더다. 새 공개 패키지는 골든이 없어 실패한다(의도 확인 강제).
+func packages(t *testing.T, root string) []string {
+	var out []string
+	err := filepath.WalkDir(root, func(p string, d os.DirEntry, err error) error {
+		if err != nil || !d.IsDir() {
+			return err
+		}
+		n := d.Name()
+		if p == root {
+			n = ""
+		}
+		if n == "testdata" || n == "internal" || n == "cmd" || strings.HasPrefix(n, ".") {
+			return filepath.SkipDir
+		}
+		ents, err := os.ReadDir(p)
+		if err != nil {
+			return err
+		}
+		for _, e := range ents {
+			if strings.HasSuffix(e.Name(), ".go") && !strings.HasSuffix(e.Name(), "_test.go") {
+				rel, _ := filepath.Rel(root, p)
+				out = append(out, filepath.ToSlash(rel))
+				break
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sort.Strings(out)
+	return out
+}
+
+func expr(fset *token.FileSet, n any) string {
+	var b bytes.Buffer
+	_ = (&printer.Config{Mode: printer.UseSpaces, Tabwidth: 4}).Fprint(&b, fset, n)
+	return strings.Join(strings.Fields(b.String()), " ")
+}
+
+func typeString(fset *token.FileSet, ts *ast.TypeSpec) string {
+	var tp string
+	if ts.TypeParams != nil {
+		var ps []string
+		for _, f := range ts.TypeParams.List {
+			var ns []string
+			for _, n := range f.Names {
+				ns = append(ns, n.Name)
+			}
+			ps = append(ps, strings.Join(ns, ", ")+" "+expr(fset, f.Type))
+		}
+		tp = "[" + strings.Join(ps, ", ") + "]"
+	}
+	switch x := ts.Type.(type) {
+	case *ast.StructType:
+		var fs []string
+		for _, f := range x.Fields.List {
+			ty, tag := expr(fset, f.Type), ""
+			if f.Tag != nil {
+				tag = " " + f.Tag.Value
+			}
+			if len(f.Names) == 0 {
+				if ast.IsExported(strings.TrimLeft(ty, "*")) || strings.Contains(ty, ".") {
+					fs = append(fs, "embed "+ty+tag)
+				}
+				continue
+			}
+			for _, n := range f.Names {
+				if n.IsExported() {
+					fs = append(fs, n.Name+" "+ty+tag)
+				}
+			}
+		}
+		return fmt.Sprintf("type %s%s struct { %s }", ts.Name.Name, tp, strings.Join(fs, "; "))
+	case *ast.InterfaceType:
+		var ms []string
+		for _, m := range x.Methods.List {
+			if len(m.Names) == 0 {
+				ms = append(ms, expr(fset, m.Type))
+				continue
+			}
+			for _, n := range m.Names {
+				if n.IsExported() {
+					ms = append(ms, n.Name+strings.TrimPrefix(expr(fset, m.Type), "func"))
+				}
+			}
+		}
+		return fmt.Sprintf("type %s%s interface { %s }", ts.Name.Name, tp, strings.Join(ms, "; "))
+	}
+	eq := ""
+	if ts.Assign.IsValid() {
+		eq = "= "
+	}
+	return fmt.Sprintf("type %s%s %s%s", ts.Name.Name, tp, eq, expr(fset, ts.Type))
+}
+
+func recvExported(fset *token.FileSet, e ast.Expr) bool {
+	s := strings.TrimLeft(expr(fset, e), "*")
+	if i := strings.IndexByte(s, '['); i >= 0 {
+		s = s[:i]
+	}
+	return ast.IsExported(s)
+}
+
+// Surface 는 패키지 하나의 공개 표면을 정렬된 줄 목록으로 돌려준다.
+func Surface(dir string) ([]string, error) {
+	ents, err := os.ReadDir(dir)
+	if err != nil {
+		return nil, err
+	}
+	fset := token.NewFileSet()
+	var lines []string
+	for _, e := range ents {
+		if !strings.HasSuffix(e.Name(), ".go") || strings.HasSuffix(e.Name(), "_test.go") {
+			continue
+		}
+		f, err := parser.ParseFile(fset, filepath.Join(dir, e.Name()), nil, 0)
+		if err != nil {
+			return nil, err
+		}
+		for _, d := range f.Decls {
+			switch d := d.(type) {
+			case *ast.FuncDecl:
+				if !d.Name.IsExported() {
+					continue
+				}
+				sig := strings.TrimPrefix(expr(fset, d.Type), "func")
+				if d.Recv == nil {
+					lines = append(lines, "func "+d.Name.Name+sig)
+				} else if recvExported(fset, d.Recv.List[0].Type) {
+					lines = append(lines, fmt.Sprintf("method (%s) %s%s", expr(fset, d.Recv.List[0].Type), d.Name.Name, sig))
+				}
+			case *ast.GenDecl:
+				for _, s := range d.Specs {
+					switch s := s.(type) {
+					case *ast.TypeSpec:
+						if s.Name.IsExported() {
+							lines = append(lines, typeString(fset, s))
+						}
+					case *ast.ValueSpec:
+						for i, n := range s.Names {
+							if !n.IsExported() {
+								continue
+							}
+							line := d.Tok.String() + " " + n.Name
+							if s.Type != nil {
+								line += " " + expr(fset, s.Type)
+							}
+							if d.Tok == token.CONST && i < len(s.Values) {
+								line += " = " + expr(fset, s.Values[i])
+							}
+							lines = append(lines, line)
+						}
+					}
+				}
+			}
+		}
+	}
+	sort.Strings(lines)
+	return lines, nil
+}
+
+func TestPublicSurfaceMatchesGolden(t *testing.T) {
+	root := "../.."
+	update := os.Getenv("UPDATE_API") != ""
+	pkgs := packages(t, root)
+	if len(pkgs) < 10 {
+		t.Fatalf("공개 패키지를 너무 적게 찾음: %v", pkgs)
+	}
+	seen := map[string]bool{}
+	for _, p := range pkgs {
+		name := strings.ReplaceAll(p, "/", "__") + ".txt"
+		seen[name] = true
+		lines, err := Surface(filepath.Join(root, p))
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := fmt.Sprintf("// package %s/%s\n%s\n", modulePath, p, strings.Join(lines, "\n"))
+		gp := filepath.Join("testdata", "api", name)
+		if update {
+			if err := os.WriteFile(gp, []byte(got), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			continue
+		}
+		want, err := os.ReadFile(gp)
+		if err != nil {
+			t.Errorf("%s: 골든이 없음(새 공개 패키지면 UPDATE_API=1 go test ./internal/apisurface 후 리뷰)", p)
+		} else if string(want) != got {
+			t.Errorf("%s: 공개 표면이 골든과 다름(의도한 변경이면 UPDATE_API=1 로 갱신하고 diff 를 리뷰):\n%s", p, lineDiff(string(want), got))
+		}
+	}
+	ents, _ := os.ReadDir(filepath.Join("testdata", "api"))
+	for _, e := range ents {
+		if !seen[e.Name()] && !update {
+			t.Errorf("골든 %s 에 해당하는 공개 패키지가 없음", e.Name())
+		}
+	}
+}
+
+func lineDiff(a, b string) string {
+	var out []string
+	side := func(from, to, mark string) {
+		have := map[string]bool{}
+		for _, l := range strings.Split(to, "\n") {
+			have[l] = true
+		}
+		for _, l := range strings.Split(from, "\n") {
+			if !have[l] {
+				out = append(out, mark+l)
+			}
+		}
+	}
+	side(a, b, "- ")
+	side(b, a, "+ ")
+	return strings.Join(out, "\n")
+}
+
+// 추출기 자체 시험: 비공개 멤버는 빠지고 시그니처 변경은 드러난다.
+func TestSurfaceExtractorSelfCheck(t *testing.T) {
+	dir := t.TempDir()
+	surf := func(src string) string {
+		if err := os.WriteFile(filepath.Join(dir, "a.go"), []byte(src), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		l, err := Surface(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return strings.Join(l, "|")
+	}
+	got := surf("package a\ntype G[K comparable, V any] struct{ A K }\ntype T struct{ A int; b int }\ntype u struct{}\nfunc (u) X() {}\nfunc (T) M(x int) error { return nil }\nfunc (T) m() {}\nfunc F[K any](k K) {}\nfunc f() {}\nconst C = 1\nvar V int\ntype I interface{ X(); y() }\n")
+	for _, want := range []string{"type T struct { A int }", "method (T) M(x int) error", "func F[K any](k K)", "const C = 1", "var V int", "type I interface { X() }", "type G[K comparable, V any] struct { A K }"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("표면에 %q 없음: %s", want, got)
+		}
+	}
+	for _, no := range []string{"b int", " m()", "func f", "y()", "(u)"} {
+		if strings.Contains(got, no) {
+			t.Errorf("비공개 %q 가 표면에 있음: %s", no, got)
+		}
+	}
+	if s2 := surf("package a\ntype T struct{ A int }\nfunc (T) M(x string) error { return nil }\n"); !strings.Contains(s2, "M(x string)") {
+		t.Errorf("시그니처 변경이 안 드러남: %s", s2)
+	}
+}

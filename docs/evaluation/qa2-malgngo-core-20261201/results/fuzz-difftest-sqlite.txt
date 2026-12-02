@@ -1,0 +1,4 @@
+fuzz: elapsed: 6m0s, execs: 1891903 (0/sec), new interesting: 547 (total: 560)
+fuzz: elapsed: 6m1s, execs: 1891903 (0/sec), new interesting: 547 (total: 560)
+PASS
+ok  	github.com/hopegiver/malgngo-core/check/difftest	361.778s

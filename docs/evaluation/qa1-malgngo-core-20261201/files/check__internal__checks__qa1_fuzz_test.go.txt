@@ -1,0 +1,144 @@
+package checks
+
+import (
+	"strings"
+	"testing"
+	"time"
+)
+
+type fzGen struct {
+	b []byte
+	i int
+}
+
+func (g *fzGen) next(n int) int {
+	if len(g.b) == 0 {
+		return 0
+	}
+	v := int(g.b[g.i%len(g.b)])
+	g.i++
+	return v % n
+}
+
+func (g *fzGen) ws() string {
+	return []string{" ", "\n", "\t", "  ", " /* x */ ", " /* delete from evil */ ", " -- update evil set a=1\n", " /*\n insert into evil values(1)\n*/ "}[g.next(8)]
+}
+
+func (g *fzGen) kw(s string) string {
+	return []string{strings.ToUpper(s), strings.ToUpper(s[:1]) + s[1:], s}[g.next(3)]
+}
+
+func (g *fzGen) tname() string {
+	return []string{"public.memos", `"memos"`, `public."memos"`, "MEMOS", "memos"}[g.next(5)]
+}
+
+// 리터럴에 '--'·'/*' 를 담는 것은 알려진 결함 QA1-20 이라 제외한다.
+func (g *fzGen) lit() string {
+	return []string{"'update evil set x=1'", "'delete from evil where user_id = $9'", "'it''s fine'", "'not a comment'", "'a-b'", "''", "'x'"}[g.next(7)]
+}
+
+func fzStmt(sql string) []Stmt { return ParseStmts("-- name: MemosX :exec\n" + sql + "\n") }
+
+// 잡음(주석·문자열·대소문자·공백·별칭·스키마·ONLY)을 섞어도 쓰기 대상 분류가 정답과 같다.
+func FuzzWritesGenerated(f *testing.F) {
+	f.Add([]byte{0, 1, 2, 3, 4, 5})
+	f.Add([]byte{9, 8, 7, 6, 5, 4, 3, 2, 1})
+	f.Fuzz(func(t *testing.T, data []byte) {
+		g := &fzGen{b: data}
+		alias := func() string { return []string{"", g.ws() + "o", g.ws() + g.kw("as") + g.ws() + "o"}[g.next(3)] }
+		only := func() string {
+			if g.next(2) == 1 {
+				return g.kw("only") + g.ws()
+			}
+			return ""
+		}
+		var sql string
+		switch g.next(3) {
+		case 0:
+			sql = g.kw("insert") + g.ws() + g.kw("into") + g.ws() + g.tname() + g.ws() + "(note)" + g.ws() + g.kw("values") + g.ws() + "(" + g.lit() + ")"
+		case 1:
+			sql = g.kw("update") + g.ws() + only() + g.tname() + alias() + g.ws() + g.kw("set") + g.ws() + "note" + g.ws() + "=" + g.ws() + g.lit() + g.ws() + g.kw("where") + g.ws() + "id = $1"
+		default:
+			sql = g.kw("delete") + g.ws() + g.kw("from") + g.ws() + only() + g.tname() + alias() + g.ws() + g.kw("where") + g.ws() + "id = $1"
+		}
+		st := fzStmt(sql)
+		if got := Writes(st[0].SQL); len(st) != 1 || len(got) != 1 || got[0] != "memos" {
+			t.Fatalf("쓰기 분류: %q cleaned=%q got=%v", sql, st[0].SQL, got)
+		}
+		rd := g.kw("select") + g.ws() + "id," + g.lit() + g.ws() + g.kw("from") + g.ws() + g.tname() + g.ws() + g.kw("where") + g.ws() + "note = " + g.lit() + g.ws() + g.kw("for") + " " + g.kw("update")
+		if w := Writes(fzStmt(rd)[0].SQL); len(w) != 0 {
+			t.Fatalf("읽기를 쓰기로: %q %v", rd, w)
+		}
+	})
+}
+
+// 정상 문장은 증명되고, OR·NOT·서브쿼리·주석·문자열 안의 소유 조건은 증명되지 않는다(자기 조인은 QA1-34).
+func FuzzOwnerProofGenerated(f *testing.F) {
+	f.Add([]byte{0, 1, 2})
+	f.Add([]byte{5, 4, 3, 2})
+	f.Fuzz(func(t *testing.T, data []byte) {
+		g := &fzGen{b: data}
+		sel := g.kw("select") + g.ws() + "id" + g.ws() + g.kw("from") + g.ws() + "memos" + g.ws() + g.kw("where") + g.ws()
+		prove := func(s string) string { return proveColumn(tokenize(fzStmt(s)[0].SQL), "memos", "user_id") }
+		good := sel + "id = $1" + g.ws() + g.kw("and") + g.ws() + "user_id" + g.ws() + "=" + g.ws() + "$2"
+		if msg := prove(good); msg != "" {
+			t.Fatalf("정상 문장 미증명: %q %s", good, msg)
+		}
+		for _, b := range []string{
+			sel + "id = $1 " + g.kw("or") + " user_id = $2", sel + "id = $1 " + g.kw("and") + " " + g.kw("not") + " (user_id = $2)",
+			sel + "id = $1 " + g.kw("and") + " id " + g.kw("in") + " (" + g.kw("select") + " id " + g.kw("from") + " memos " + g.kw("where") + " user_id = $2)",
+			sel + "id = $1 /* and user_id = $2 */", sel + "id = $1 -- and user_id = $2\n", sel + "id = $1 " + g.kw("and") + " note <> 'and user_id = $2'",
+			sel + "id = $1 " + g.kw("and") + " (user_id = $2 " + g.kw("or") + " true)", sel + "user_id = $2 " + g.kw("or") + " id = $1",
+			sel + "id = $1 " + g.kw("and") + " user_id <> $2", sel + "id = $1 " + g.kw("and") + " user_id = id", sel + "id = $1 " + g.kw("and") + " other.user_id = $2",
+		} {
+			if msg := prove(b); msg == "" {
+				t.Fatalf("거짓 증명: %q", b)
+			}
+		}
+	})
+}
+
+// 모든 SQL·설정 파서(단계 D 의 규약·DDL 검사 포함): 패닉 없음, 3초 안에 종료.
+func FuzzSQLParsersNoCrash(f *testing.F) {
+	for _, s := range []string{"-- name: A :one\nselect 1", "-- name: MemosInsert :exec\ninsert into memos(a,b) values($1, now()) returning *", "-- name: MemosUpdate :exec\nupdate memos set a=$1, (b,c)=($2,$3) where id=$4",
+		"insert into", "update", "delete from", "insert into t (", "insert into t values (", "update t set", "update t set a =", "returning", "'", "\"", "`", "$$", "with a as (delete from b returning *) select * from a",
+		"-- name: C :one\nselect * from x where (((((((", "create table t (a int, b text default 'x', primary key (a)", "create table t (", "create table t(a int) engine=innodb; alter table t add key k (a)", "alter table t add", "create index", "drop table",
+		"user_id: bigint\nmemos: user_id\n", ":", "a:", "a: via:", "t: via: t"} {
+		f.Add(s)
+	}
+	f.Fuzz(func(t *testing.T, s string) {
+		done := make(chan any, 1)
+		go func() {
+			defer func() { done <- recover() }()
+			for _, st := range ParseStmts(s) {
+				toks := tokenize(st.SQL)
+				_, _, _ = Writes(st.SQL), coreTableRef(st.SQL), IsWriteStmt(st.SQL)
+				_ = proveColumn(toks, "memos", "user_id")
+				_ = proveVia(toks, []string{"a", "b"}, "user_id", false)
+				_ = proveVia(toks, []string{"a", "b"}, "user_id", true)
+				_ = returningOf(toks)
+				_, _ = insertParts(toks)
+				_, _ = setAssignments(toks)
+				_ = splitStatements(st.SQL)
+			}
+			own, _ := ParseOwnership(s)
+			_ = OwnershipComplete(map[string]bool{"memos": true, "a": true}, own)
+			for _, eng := range []string{EnginePG, EngineSQLite, EngineMySQL} {
+				sc, _ := ParseMigrationsFor(eng, map[string]string{"0001.sql": s})
+				_ = OwnershipComplete(sc.Tables, own, sc)
+				_ = QueryConventions(eng, "memos", s, sc)
+				_ = MigrationDDL(eng, map[string]string{"0001.sql": s})
+			}
+			_ = QueryFile("memos", s, map[string]bool{"memos": true})
+			_ = GeneratedOwnership("memos", map[string]Owner{"memos": {Kind: "column", Column: "user_id"}}, s, map[string]string{"x.sql.go": s})
+		}()
+		select {
+		case p := <-done:
+			if p != nil {
+				t.Fatalf("패닉: %v (입력 %q)", p, s)
+			}
+		case <-time.After(3 * time.Second):
+			t.Fatalf("3초 안에 끝나지 않음: %q", s)
+		}
+	})
+}

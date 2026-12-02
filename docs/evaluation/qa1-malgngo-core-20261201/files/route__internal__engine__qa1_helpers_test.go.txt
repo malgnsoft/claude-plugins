@@ -1,0 +1,34 @@
+package engine_test
+
+import (
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"github.com/hopegiver/malgngo-core/applog"
+	"github.com/hopegiver/malgngo-core/auth"
+	"github.com/hopegiver/malgngo-core/route"
+	"github.com/hopegiver/malgngo-core/route/routetest"
+)
+
+// qaServe 는 DB 없이 세션(UserID "42")을 컨텍스트에 직접 싣고 접근 로그를 거치는 핸들러를 만든다.
+func qaServe(t testing.TB, reg *route.Registry) (http.Handler, *syncBuf) {
+	t.Helper()
+	h := routetest.Handler(t, reg)
+	logs := &syncBuf{}
+	inner := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		h.ServeHTTP(w, r.WithContext(auth.WithSession(r.Context(), auth.Session{UserID: "42", Kind: auth.KindUser})))
+	})
+	return applog.Access(applog.New(logs), nil)(inner), logs
+}
+
+func qaDo(h http.Handler, method, target, body string) *httptest.ResponseRecorder {
+	req := httptest.NewRequest(method, target, strings.NewReader(body))
+	if body != "" {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, req)
+	return w
+}

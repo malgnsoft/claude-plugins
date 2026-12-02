@@ -1,0 +1,31 @@
+// package github.com/hopegiver/malgngo-core/auth
+const IDInt64 IDKind = iota + 1
+const IDString
+const KindStaff Kind = "staff"
+const KindUser Kind = "user"
+func CookieName(base string, secure bool) string
+func DefaultCookie(k Kind) string
+func FromContext(ctx context.Context, kind Kind) (Session, bool)
+func NewManager(core spi.Core, clk clock.Clock, cfg Config) (*Manager, error)
+func WithSession(ctx context.Context, s Session) context.Context
+method (*Manager) ClearCookie() *http.Cookie
+method (*Manager) Cookie(id string) *http.Cookie
+method (*Manager) CookieName() string
+method (*Manager) Issue(ctx context.Context, userID string) (string, error)
+method (*Manager) Kind() Kind
+method (*Manager) Login(ctx context.Context, w http.ResponseWriter, r *http.Request, userID string) error
+method (*Manager) Logout(w http.ResponseWriter, r *http.Request) error
+method (*Manager) Middleware(next http.Handler) http.Handler
+method (*Manager) Purge(ctx context.Context) (int64, error)
+method (*Manager) Resolve(ctx context.Context, id string) (Session, bool, error)
+method (*Manager) Revoke(ctx context.Context, id string) error
+method (*Manager) RevokeUser(ctx context.Context, userID string) error
+method (*Manager) Rotate(ctx context.Context, r *http.Request, userID string) (string, error)
+method (Session) BindID(k IDKind) (Session, error)
+method (Session) LoggedIn() bool
+method (Session) UserInt64() int64
+type Config struct { Kind Kind; Cookie string; Secure bool; Idle time.Duration; Max time.Duration }
+type IDKind uint8
+type Kind string
+type Manager struct {  }
+type Session struct { UserID string; Kind Kind; ExpiresAt time.Time }

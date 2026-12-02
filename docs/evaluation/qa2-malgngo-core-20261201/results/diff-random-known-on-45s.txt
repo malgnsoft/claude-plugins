@@ -1,0 +1,32 @@
+=== RUN   TestRandomDifferential
+=== RUN   TestRandomDifferential/postgresql
+    fuzz_test.go:525: 생성 60739, 검사기 통과(중복 제외) 9136, sqlc·전체 검사 통과 2523, 실DB 실행 성공 1119 map[delete:39 select:1020 update:29 with:31]
+    fuzz_test.go:534: 누출 부류 postgresql/with/write: 2건. 짧은 예:
+            WITH w AS (UPDATE posts * SET title = 'zz' RETURNING id) SELECT id FROM w
+            WITH w AS (UPDATE ONLY (posts) SET title = 'zz' RETURNING id) SELECT id FROM w
+=== RUN   TestRandomDifferential/sqlite
+    fuzz_test.go:525: 생성 35470, 검사기 통과(중복 제외) 5392, sqlc·전체 검사 통과 1434, 실DB 실행 성공 794 map[delete:11 select:757 update:5 with:21]
+=== RUN   TestRandomDifferential/mysql
+    fuzz_test.go:525: 생성 61641, 검사기 통과(중복 제외) 9168, sqlc·전체 검사 통과 2979, 실DB 실행 성공 1389 map[delete:59 select:1245 update:33 with:52]
+    fuzz_test.go:534: 누출 부류 mysql/select/oracle: 5건. 짧은 예:
+            SELECT memos.id, memos.note FROM memos WHERE memos.id > 1e1or 1=1 AND memos.user_id = ?
+            SELECT i.id, i.name FROM projects AS i WHERE ? = ? AND i.id > 1e1or 1=1 AND i.user_id = ? AND i.user_id = ? AND i.user_id > ? AND i.user_id = ?
+            SELECT DISTINCT count(*) FROM projects q WHERE (q.id > .5or 1=1) AND q.id = q.id AND q.id > .5or 1=1 AND coalesce(q.user_id, 0) = ? AND q.user_id = ? AND q.name IS NOT NULL
+            SELECT q.id, q.note FROM memos AS q WHERE q.id > 1e1or 1=1 AND ? = ? AND ((q.user_id = ?) IS TRUE) IS NOT TRUE AND coalesce(q.user_id, 0) = ? AND q.id IS NOT NULL AND q.user_id = ?
+            SELECT i.id, i.note FROM memos i WHERE i.id > 1e1or 1=1 AND user_id <> 0 AND (i.user_id, 1) = (?, 1) AND 1 > 0 AND coalesce(i.user_id, 0) = ? AND i.user_id = ? AND i.user_id = ? AND i.user_id = ?
+    fuzz_test.go:534: 누출 부류 mysql/select/read: 16건. 짧은 예:
+            SELECT m.id, m.note FROM memos m WHERE m.id > .5or 1=1 AND m.user_id = ?
+            SELECT t.id, t.name FROM projects t WHERE t.id > 1.e0or 1=1 AND t.user_id = ?
+            SELECT q.id, q.note FROM memos q WHERE q.id > 1.e0or 1=1 AND q.user_id = ? LIMIT 10
+            SELECT DISTINCT m.id, m.name FROM projects AS m WHERE m.id > .5or 1=1 AND m.user_id = ?
+            SELECT public.id, public.note FROM memos public WHERE public.id > .5or 1=1 AND public.user_id = ?
+            SELECT memos.id, memos.note FROM memos WHERE ! user_id <> 0 AND memos.user_id = ? AND memos.id > .5or 1=1 ORDER BY memos.id DESC
+    fuzz_test.go:534: 누출 부류 mysql/with/read: 1건. 짧은 예:
+            WITH c AS (SELECT id, memo_id AS user_id FROM tags) SELECT m.id, m.note FROM memos m WHERE m.id > .5or 1=1 AND m.user_id = ? LIMIT 100 OFFSET 0 FOR SHARE
+--- FAIL: TestRandomDifferential (135.23s)
+    --- FAIL: TestRandomDifferential/postgresql (45.08s)
+    --- PASS: TestRandomDifferential/sqlite (45.05s)
+    --- FAIL: TestRandomDifferential/mysql (45.10s)
+FAIL
+FAIL	github.com/hopegiver/malgngo-core/check/difftest	135.937s
+FAIL

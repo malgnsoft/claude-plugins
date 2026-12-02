@@ -1,0 +1,31 @@
+//go:build qa1meta
+
+package app_test
+
+// 메타 시험의 안쪽 시험: 일부러 취약한 앱에 표준 시험 묶음을 돌린다(바깥 시험이 하위 프로세스로 실행).
+
+import (
+	"testing"
+
+	"github.com/hopegiver/malgngo-core/app"
+	"github.com/hopegiver/malgngo-core/app/internal/fixture/migrations"
+	"github.com/hopegiver/malgngo-core/app/internal/vulnfixture"
+	"github.com/hopegiver/malgngo-core/route"
+	"github.com/hopegiver/malgngo-core/route/routetest"
+)
+
+func innerSuite(t *testing.T, register func(*route.Registry, vulnfixture.Deps)) {
+	sp := app.Spec{Name: "vuln", Version: "0", Migrations: migrations.FS, MinCompatible: 1, UserID: app.UserInt64}
+	routetest.Run(t, sp, vulnfixture.New, vulnfixture.NewDeps, register, routetest.Suite{
+		Root: "internal/fixture", APIDir: "internal/vulnfixture/api",
+		Owned: map[string]routetest.Fixture{
+			"things": func(t testing.TB, c *routetest.Client) routetest.Vars {
+				return routetest.Vars{"id": c.Create(t, 1, "POST", "/api/v1/me/things", `{"name":"mine"}`).Var("id")}
+			},
+		},
+		Bodies: map[string]string{"POST /things": `{"name":"n"}`},
+	})
+}
+
+func TestInnerVulnerableSuite(t *testing.T) { innerSuite(t, vulnfixture.Register) }
+func TestInnerListLeakSuite(t *testing.T)   { innerSuite(t, vulnfixture.RegisterListLeak) }

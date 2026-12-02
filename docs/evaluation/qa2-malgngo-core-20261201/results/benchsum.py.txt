@@ -1,0 +1,15 @@
+import sys,re,statistics,collections
+d=collections.defaultdict(lambda:collections.defaultdict(list))
+order=[]
+for l in open(sys.argv[1]):
+    if not l.startswith('Benchmark'): continue
+    f=l.split()
+    name=re.sub(r'-\d+$','',f[0])
+    if name not in d: order.append(name)
+    for v,u in zip(f[2::2],f[3::2]): d[name][u].append(float(v))
+for n in order:
+    out=[n.split('/',1)[1]]
+    for u in ('ns/op','p50_us','p99_us','B/op','allocs/op'):
+        if u in d[n]:
+            x=d[n][u]; out.append(f"{u}={statistics.median(x):.0f} [{min(x):.0f}~{max(x):.0f}]")
+    print(' '.join(out)+f" n={len(d[n]['ns/op'])}")

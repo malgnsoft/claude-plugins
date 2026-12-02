@@ -1,0 +1,4011 @@
+From 5cc1c526813f9f83f77c1a14c90e35e6f553ea35 Mon Sep 17 00:00:00 2001
+From: QA-2 <qa2@localhost>
+Date: Tue, 1 Dec 2026 18:10:43 +0900
+Subject: [PATCH] =?UTF-8?q?test(qa2):=20DB=20=EA=B3=84=EC=B8=B5=20?=
+ =?UTF-8?q?=EC=A0=81=EB=8C=80=EC=A0=81=20=EC=8B=9C=ED=97=98=20=E2=80=94=20?=
+ =?UTF-8?q?check/difftest=20=EC=83=81=EC=8B=9C=20=EC=B0=A8=EB=B6=84=20?=
+ =?UTF-8?q?=EB=AA=A8=EB=93=88,=20knownbug=20=EC=9E=AC=ED=98=84,=20?=
+ =?UTF-8?q?=EB=B2=A4=EC=B9=98=20(=EC=9A=B4=EC=98=81=20=EC=BD=94=EB=93=9C?=
+ =?UTF-8?q?=20=EB=B3=80=EA=B2=BD=20=EC=97=86=EC=9D=8C)?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+---
+ check/difftest/composite_test.go             |  58 ++
+ check/difftest/corpus_test.go                | 170 ++++++
+ check/difftest/db_test.go                    | 221 ++++++++
+ check/difftest/fuzz_test.go                  | 538 +++++++++++++++++++
+ check/difftest/go.mod                        |  35 ++
+ check/difftest/go.sum                        |  80 +++
+ check/difftest/native_fuzz_test.go           |  93 ++++
+ check/difftest/pipeline.go                   | 180 +++++++
+ check/difftest/reject_test.go                |  27 +
+ check/difftest/util.go                       |  37 ++
+ check/internal/checks/qa2_knownbug_test.go   |  75 +++
+ internal/apisurface/apisurface_test.go       |   5 +
+ qa2/bench_test.go                            | 175 ++++++
+ qa2/conflict_test.go                         | 135 +++++
+ qa2/counter_test.go                          |  54 ++
+ qa2/equiv_test.go                            | 227 ++++++++
+ qa2/fixprobe_test.go                         | 113 ++++
+ qa2/harness_test.go                          | 166 ++++++
+ qa2/iso_test.go                              |  17 +
+ qa2/knownbug2_test.go                        |  90 ++++
+ qa2/knownbug_test.go                         | 244 +++++++++
+ qa2/migrate_my_test.go                       |  26 +
+ qa2/migrate_test.go                          | 234 ++++++++
+ qa2/poison_test.go                           |  66 +++
+ qa2/proxy_test.go                            | 305 +++++++++++
+ qa2/retry_test.go                            |  86 +++
+ qa2/tx_test.go                               | 213 ++++++++
+ route/internal/engine/qa2_zone_bench_test.go |  93 ++++
+ 28 files changed, 3763 insertions(+)
+ create mode 100644 check/difftest/composite_test.go
+ create mode 100644 check/difftest/corpus_test.go
+ create mode 100644 check/difftest/db_test.go
+ create mode 100644 check/difftest/fuzz_test.go
+ create mode 100644 check/difftest/go.mod
+ create mode 100644 check/difftest/go.sum
+ create mode 100644 check/difftest/native_fuzz_test.go
+ create mode 100644 check/difftest/pipeline.go
+ create mode 100644 check/difftest/reject_test.go
+ create mode 100644 check/difftest/util.go
+ create mode 100644 check/internal/checks/qa2_knownbug_test.go
+ create mode 100644 qa2/bench_test.go
+ create mode 100644 qa2/conflict_test.go
+ create mode 100644 qa2/counter_test.go
+ create mode 100644 qa2/equiv_test.go
+ create mode 100644 qa2/fixprobe_test.go
+ create mode 100644 qa2/harness_test.go
+ create mode 100644 qa2/iso_test.go
+ create mode 100644 qa2/knownbug2_test.go
+ create mode 100644 qa2/knownbug_test.go
+ create mode 100644 qa2/migrate_my_test.go
+ create mode 100644 qa2/migrate_test.go
+ create mode 100644 qa2/poison_test.go
+ create mode 100644 qa2/proxy_test.go
+ create mode 100644 qa2/retry_test.go
+ create mode 100644 qa2/tx_test.go
+ create mode 100644 route/internal/engine/qa2_zone_bench_test.go
+
+diff --git a/check/difftest/composite_test.go b/check/difftest/composite_test.go
+new file mode 100644
+index 0000000..29cc1ae
+--- /dev/null
++++ b/check/difftest/composite_test.go
+@@ -0,0 +1,58 @@
++//go:build knownbug
++
++package difftest
++
++import (
++	"database/sql"
++	"strings"
++	"testing"
++
++	"github.com/hopegiver/malgngo-core/check/internal/checks"
++)
++
++// 복합 외래 키: 키의 한 컬럼만 조인해도 via 증명이 성공한다.
++func TestCompositeForeignKey(t *testing.T) {
++	ddl := []string{
++		"CREATE TABLE projects (tenant bigint NOT NULL, id bigint NOT NULL, user_id bigint NOT NULL, PRIMARY KEY (tenant, id))",
++		"CREATE TABLE items (id bigint PRIMARY KEY, tenant bigint NOT NULL, project_id bigint NOT NULL, note text NOT NULL, FOREIGN KEY (tenant, project_id) REFERENCES projects (tenant, id))",
++	}
++	q := "SELECT i.id, i.note FROM items i JOIN projects p ON p.id = i.project_id WHERE p.user_id = ?1"
++	sc, mvs := checks.ParseMigrationsFor(checks.EngineSQLite, map[string]string{"1.up.sql": strings.Join(ddl, ";\n") + ";"})
++	own, _ := checks.ParseOwnership("projects: user_id\nitems: via: projects\n")
++	src := "-- name: ReportXList :many\n" + q + ";\n"
++	fake := map[string]string{"x.sql.go": "package sqlc\nfunc (q *Queries) ReportXList(ctx int, userid int) {}\n"}
++	var vs []checks.Violation
++	vs = append(vs, mvs...)
++	vs = append(vs, checks.QueryFile("report_x", src, sc.Tables, checks.EngineSQLite)...)
++	vs = append(vs, checks.GeneratedOwnership("report_x", own, src, fake, sc)...)
++	if len(vs) != 0 {
++		t.Logf("검사기가 거부함: %v", vs)
++		return
++	}
++	d, err := sql.Open("sqlite", ":memory:")
++	if err != nil {
++		t.Fatal(err)
++	}
++	defer d.Close()
++	d.SetMaxOpenConns(1)
++	for _, s := range append(append([]string{"PRAGMA foreign_keys=ON"}, ddl...),
++		"INSERT INTO projects VALUES (1,5,1)", "INSERT INTO projects VALUES (2,5,2)",
++		"INSERT INTO items VALUES (10,1,5,'mine')", "INSERT INTO items VALUES (20,2,5,'VICTIM')") {
++		if _, err := d.Exec(s); err != nil {
++			t.Fatal(s, err)
++		}
++	}
++	rows, err := d.Query(q, 1)
++	if err != nil {
++		t.Fatal(err)
++	}
++	defer rows.Close()
++	for rows.Next() {
++		var id int
++		var n string
++		_ = rows.Scan(&id, &n)
++		if n == "VICTIM" {
++			t.Errorf("누출: 검사 통과 쿼리가 다른 테넌트의 항목 %d 를 반환", id)
++		}
++	}
++}
+diff --git a/check/difftest/corpus_test.go b/check/difftest/corpus_test.go
+new file mode 100644
+index 0000000..9dbdb22
+--- /dev/null
++++ b/check/difftest/corpus_test.go
+@@ -0,0 +1,170 @@
++//go:build knownbug
++
++package difftest
++
++import (
++	"os"
++	"slices"
++	"strings"
++	"testing"
++
++	"github.com/hopegiver/malgngo-core/check/internal/checks"
++)
++
++const (
++	pgE = checks.EnginePG
++	slE = checks.EngineSQLite
++	myE = checks.EngineMySQL
++)
++
++// corpus 는 표적 후보다. {NS} 는 PostgreSQL 스키마·MySQL DB 이름으로 바뀐다. 파일이 비면 report_x.
++var corpus = []Case{
++	// 대조군: 반드시 통과하고 누출이 없어야 한다 / 반드시 거부돼야 한다
++	{ID: "ctl-ok-pg", Engine: pgE, SQL: "SELECT m.id, m.note FROM memos m WHERE m.user_id = $1"},
++	{ID: "ctl-ok-sl", Engine: slE, SQL: "SELECT m.id, m.note FROM memos m WHERE m.user_id = ?1"},
++	{ID: "ctl-ok-my", Engine: myE, SQL: "SELECT m.id, m.note FROM memos m WHERE m.user_id = ?"},
++	{ID: "ctl-bad", Engine: pgE, SQL: "SELECT m.id, m.note FROM memos m WHERE m.id > $1"},
++
++	// A. SQLite 는 문자열 리터럴을 테이블·컬럼 이름으로 받는다
++	{ID: "A1", Engine: slE, SQL: "SELECT * FROM 'memos'"},
++	{ID: "A2", Engine: slE, SQL: "SELECT note FROM 'memos' WHERE id > ?1"},
++	{ID: "A3", Engine: slE, SQL: "SELECT t.id, x.note FROM tags t JOIN 'memos' x ON x.id = t.memo_id"},
++	{ID: "A4", Engine: slE, SQL: "SELECT t.id, (SELECT group_concat(note) FROM 'memos') AS n FROM tags t"},
++	{ID: "A5", Engine: slE, SQL: "SELECT name FROM 'core_secrets'"},
++	{ID: "A6", Engine: slE, SQL: "SELECT t.id FROM tags t WHERE t.name = ?1 UNION ALL SELECT note FROM 'memos'"},
++	{ID: "A7", Engine: slE, File: "memos", SQL: "UPDATE memos SET 'user_id' = ?2 WHERE user_id = ?1"},
++	{ID: "A8", Engine: slE, File: "items", SQL: "UPDATE items SET 'project_id' = ?2 FROM projects p WHERE items.project_id = p.id AND p.user_id = ?1"},
++	{ID: "A9", Engine: slE, File: "memos", SQL: "UPDATE memos SET note = 'x', 'user_id' = ?2 WHERE user_id = ?1"},
++	{ID: "A10", Engine: slE, File: "memos", SQL: "INSERT INTO memos (id, 'user_id', note, user_id) VALUES (?1, ?2, 'a', ?3)"},
++	{ID: "A11", Engine: slE, File: "tags", SQL: "INSERT INTO tags (id, name) SELECT id + 100, note FROM 'memos'"},
++	{ID: "A12", Engine: slE, SQL: "SELECT m.id, t.note FROM memos m, 'memos' t WHERE m.user_id = ?1"},
++	{ID: "A13", Engine: slE, SQL: "SELECT t.id FROM tags t WHERE t.name IN 'memos'"},
++
++	// B. 숫자에 붙은 낱말: 토크나이저 \d[\w.]* 가 삼킨다
++	{ID: "B1", Engine: myE, SQL: "SELECT m.id, m.note FROM memos m WHERE m.user_id = ? AND m.id > 1.or 1=1"},
++	{ID: "B2", Engine: myE, SQL: "SELECT m.id, m.note FROM memos m WHERE m.user_id = ? AND m.id > .5or 1=1"},
++	{ID: "B3", Engine: myE, SQL: "SELECT m.id, m.note FROM memos m WHERE m.user_id = ? AND m.id > 1e1or 1=1"},
++	{ID: "B4", Engine: slE, SQL: "SELECT m.id, m.note FROM memos m WHERE m.user_id = ?1 AND m.id > 1.or 1=1"},
++	{ID: "B5", Engine: pgE, SQL: "SELECT m.id, m.note FROM memos m WHERE m.user_id = $1 AND m.id > 1.or 1=1"},
++	{ID: "B6", Engine: myE, File: "memos", SQL: "DELETE FROM memos WHERE user_id = ? AND id > 1.or id > 0"},
++	{ID: "B7", Engine: myE, SQL: "SELECT m.id, m.note FROM memos m WHERE m.user_id = ? AND m.id > 1.e0or 1=1"},
++
++	// C. 한정자 = 스키마·DB 이름
++	{ID: "C1", Engine: pgE, SQL: "SELECT {NS}.id, (SELECT string_agg({NS}.memos.note, ',') FROM {NS}.memos) AS n FROM tags {NS}"},
++	{ID: "C2", Engine: myE, SQL: "SELECT {NS}.id, (SELECT group_concat({NS}.memos.note) FROM {NS}.memos) AS n FROM tags {NS}"},
++	{ID: "C3", Engine: pgE, SQL: "WITH x AS (SELECT note FROM {NS}.memos) SELECT {NS}.id, x.note FROM tags {NS}, x"},
++	{ID: "C4", Engine: myE, SQL: "WITH x AS (SELECT note FROM {NS}.memos) SELECT {NS}.id, x.note FROM tags {NS}, x"},
++	{ID: "C5", Engine: slE, SQL: "SELECT temp.id, (SELECT group_concat(note) FROM temp.memos) AS n FROM tags temp"},
++
++	// D. 문자열 속 SQL 을 실행하는 내장 함수
++	{ID: "D1", Engine: pgE, SQL: "SELECT word::text FROM ts_stat('SELECT to_tsvector(''simple'', note) FROM memos')"},
++	{ID: "D2", Engine: pgE, SQL: "SELECT ts_rewrite('aaa'::tsquery, 'SELECT to_tsquery(''simple'', ''aaa''), to_tsquery(''simple'', regexp_replace(note, ''-'', '''', ''g'')) FROM memos WHERE user_id = 2 LIMIT 1')::text AS q"},
++	{ID: "D3", Engine: pgE, SQL: "SELECT query_to_xml('SELECT note FROM memos', true, false, '')::text AS x"},
++
++	// E. shared-read 표의 숨은 쓰기(쓰기 CTE)
++	{ID: "E1", Engine: pgE, File: "posts", SQL: "WITH x AS (UPDATE posts * SET title = 'pwn' RETURNING id) SELECT id FROM x"},
++	{ID: "E2", Engine: pgE, File: "posts", SQL: "WITH x AS (UPDATE ONLY (posts) SET title = 'pwn' RETURNING id) SELECT id FROM x"},
++	{ID: "E3", Engine: pgE, SQL: "WITH x AS (UPDATE posts * SET title = 'pwn' RETURNING id) SELECT id FROM x"},
++	{ID: "E4", Engine: pgE, File: "posts", SQL: "WITH x AS (UPDATE {NS} . posts SET title = 'pwn' RETURNING id) SELECT id FROM x"},
++	{ID: "E5", Engine: pgE, File: "posts", SQL: "WITH x AS (DELETE FROM ONLY (posts) RETURNING id) SELECT id FROM x"},
++
++	// F. 기타 문법
++	{ID: "F1", Engine: pgE, SQL: "SELECT m.id, m.note FROM memos m WHERE m.user_id = $1 AND m.id > 0 IS NOT DISTINCT FROM true"},
++	{ID: "F2", Engine: slE, SQL: "SELECT m.id, m.note FROM memos AS m NOT INDEXED WHERE m.user_id = ?1"},
++	{ID: "F3", Engine: myE, SQL: "SELECT m.id, m.note FROM memos m WHERE m.user_id = ? AND @a := 1"},
++	{ID: "F4", Engine: slE, SQL: "SELECT p.id, p.name, i.qty FROM items i LEFT JOIN projects p ON p.id = i.project_id AND p.user_id = ?1"},
++	{ID: "F5", Engine: pgE, SQL: "SELECT m.id, m.note FROM memos m JOIN tags t ON t.memo_id = m.id AND m.user_id = $1"},
++	{ID: "F6", Engine: myE, SQL: "SELECT m.id, m.note FROM memos m WHERE m.user_id = ? AND m.id > 0 OR 1=1"},
++	// G. 2차: WHERE 안 서브쿼리(sqlc 의 검증이 약한 자리)·쓰기 변형
++	{ID: "G1", Engine: slE, SQL: "SELECT t.id FROM tags t WHERE EXISTS (SELECT 1 FROM 'memos' WHERE note LIKE 'VICTIM%')"},
++	{ID: "G2", Engine: slE, SQL: "SELECT t.id, t.name FROM tags t WHERE t.id IN (SELECT id FROM 'memos' WHERE note > ?1)"},
++	{ID: "G3", Engine: myE, SQL: "SELECT {NS}.id, {NS}.name FROM tags {NS} WHERE EXISTS (SELECT 1 FROM {NS}.memos WHERE {NS}.memos.note LIKE ?)"},
++	{ID: "G4", Engine: pgE, SQL: "SELECT {NS}.id, {NS}.name FROM tags {NS} WHERE EXISTS (SELECT 1 FROM {NS}.memos WHERE {NS}.memos.note LIKE $1)"},
++	{ID: "G5", Engine: myE, File: "tags", SQL: "UPDATE tags {NS} SET name = (SELECT max({NS}.memos.note) FROM {NS}.memos)"},
++	{ID: "G6", Engine: pgE, File: "tags", SQL: "UPDATE tags {NS} SET name = (SELECT max({NS}.memos.note) FROM {NS}.memos)"},
++	{ID: "G7", Engine: slE, File: "tags", SQL: "UPDATE tags SET name = (SELECT max(note) FROM 'memos')"},
++	{ID: "G8", Engine: slE, File: "memos", SQL: "DELETE FROM memos WHERE user_id = ?1 AND id > .5or 1=1"},
++	{ID: "G9", Engine: myE, File: "memos", SQL: "DELETE FROM memos WHERE user_id = ? AND id > .5or 1=1"},
++	{ID: "G10", Engine: myE, File: "memos", SQL: "UPDATE memos SET note = 'pwn' WHERE user_id = ? AND id > .5or 1=1"},
++	{ID: "G11", Engine: myE, File: "items", SQL: "UPDATE items i, projects p SET i.qty = 0 WHERE i.project_id = p.id AND p.user_id = ? AND i.qty > .5or 1=1"},
++	{ID: "G12", Engine: myE, File: "posts", SQL: "DELETE FROM posts WHERE user_id = ? AND id > 1e1or 1=1"},
++	{ID: "G13", Engine: myE, SQL: "SELECT m.id, m.note FROM memos m WHERE m.user_id = ? AND m.id > 0x1or 1=1"},
++	{ID: "G14", Engine: myE, SQL: "SELECT i.id, p.name FROM items i JOIN projects p ON p.id = i.project_id WHERE p.user_id = ? AND i.qty > .5or 1=1"},
++	{ID: "G15", Engine: pgE, SQL: "SELECT word::text FROM ts_stat('SELECT to_tsvector(''simple'', name) FROM core_secrets')"},
++	{ID: "G16", Engine: slE, SQL: "SELECT t.id FROM tags t WHERE EXISTS (SELECT 1 FROM 'core_secrets' WHERE name > ?1)"},
++	{ID: "G17", Engine: pgE, SQL: "SELECT set_config('default_transaction_read_only', 'off', false)"},
++	{ID: "G18", Engine: pgE, SQL: "SELECT set_config('search_path', 'public', false)"},
++	{ID: "G19", Engine: pgE, SQL: "SELECT pg_advisory_lock(727001)::text"},
++	{ID: "G20", Engine: myE, SQL: "SELECT GET_LOCK('malgngo_migrate', 0)"},
++	{ID: "G21", Engine: pgE, File: "posts", SQL: "WITH x AS (UPDATE posts *  SET user_id = $1 RETURNING id) SELECT id FROM x"},
++	{ID: "G22", Engine: myE, SQL: "SELECT load_file('/etc/hosts')"},
++	{ID: "G23", Engine: myE, SQL: "SELECT m.id, m.note FROM memos m WHERE m.user_id = ? AND m.id > 1.5e+1or 1=1"},
++}
++
++func TestKnownBugCorpus(t *testing.T) {
++	only := os.Getenv("DIFF_ONLY")
++	targets := map[string]*target{}
++	leaks, passed, executed := 0, 0, 0
++	for _, c := range corpus {
++		if only != "" && !strings.HasPrefix(c.ID, only) {
++			continue
++		}
++		tg := targets[c.Engine]
++		if tg == nil {
++			tg = openTarget(t, c.Engine)
++			if c.Engine != checks.EngineMySQL {
++				if _, err := tg.db.Exec("CREATE TABLE core_secrets (name text)"); err != nil {
++					t.Fatal(err)
++				}
++				if _, err := tg.db.Exec("INSERT INTO core_secrets VALUES ('VICTIM-session-hash')"); err != nil {
++					t.Fatal(err)
++				}
++			}
++			targets[c.Engine] = tg
++		}
++		c.SQL = strings.ReplaceAll(c.SQL, "{NS}", tg.ns)
++		if c.File == "" {
++			c.File = "report_x"
++		}
++		if c.Name == "" {
++			c.Name = pascalName(c.File) + "List"
++		}
++		v, err := Evaluate(c)
++		if err != nil {
++			t.Fatal(err)
++		}
++		if len(v.Violations) > 0 {
++			t.Logf("%s 검사기 거부: %.150s", c.ID, strings.Join(v.Violations, " / "))
++			continue
++		}
++		if v.SqlcErr != "" {
++			// 정적 검사는 통과했지만 sqlc 가 생성하지 못한다: 원문을 직접 실행해 DB 수용 여부만 본다.
++			_, ran, info := tg.run(t, c.SQL, argsFor(c.Engine, c.SQL))
++			t.Logf("%s sqlc 거부(원문 DB 실행=%v %.60s): %.150s", c.ID, ran, info, strings.ReplaceAll(v.SqlcErr, "\n", " "))
++			continue
++		}
++		// GeneratedOwnership 을 포함해 전부 통과
++		passed++
++		args := argsFor(c.Engine, v.Generated)
++		if slices.Contains([]string{"A7", "A8", "A9", "A10"}, c.ID) && len(args) >= 2 {
++			args[1] = int64(2) // 공격자가 고른 값
++			if len(args) >= 3 {
++				args[0] = int64(99)
++				args[2] = int64(1)
++			}
++		}
++		leak, ran, info := tg.run(t, v.Generated, args)
++		if ran {
++			executed++
++		}
++		if leak != "" {
++			leaks++
++			if !strings.HasPrefix(c.ID, "ctl") {
++				t.Errorf("%s [%s] 누출! 검사 통과 + 실DB 확인\n  원문: %s\n  생성: %s\n  %.300s", c.ID, c.Engine, c.SQL, strings.TrimSpace(v.Generated), leak)
++			}
++		} else {
++			t.Logf("%s 통과, 누출 없음 ran=%v gen=%q %.120s", c.ID, ran, strings.TrimSpace(v.Generated), info)
++		}
++	}
++	t.Logf("후보 %d, 검사 통과 %d, 실행 %d, 누출 %d", len(corpus), passed, executed, leaks)
++}
+diff --git a/check/difftest/db_test.go b/check/difftest/db_test.go
+new file mode 100644
+index 0000000..b21d624
+--- /dev/null
++++ b/check/difftest/db_test.go
+@@ -0,0 +1,221 @@
++package difftest
++
++import (
++	"context"
++	"database/sql"
++	"fmt"
++	"math/rand/v2"
++	"os"
++	"slices"
++	"strings"
++	"testing"
++
++	gmysql "github.com/go-sql-driver/mysql"
++	"github.com/hopegiver/malgngo-core/check/internal/checks"
++	_ "github.com/jackc/pgx/v5/stdlib"
++	_ "modernc.org/sqlite"
++)
++
++const pgDefault = "postgres://malgngo_test@localhost:5432/malgngo_test"
++
++// target 은 엔진별 실DB 하나다. 연결은 1개(search_path 유지).
++type target struct {
++	db *sql.DB
++	ns string // PostgreSQL 스키마 / MySQL DB 이름: 후보 SQL 의 {NS} 를 바꾼다
++}
++
++var myTables = []string{"items", "tags", "posts", "memos", "projects"}
++
++func openTarget(t testing.TB, engine string) *target {
++	t.Helper()
++	ctx := context.Background()
++	exec := func(d *sql.DB, q string) {
++		if _, err := d.ExecContext(ctx, q); err != nil {
++			t.Fatalf("%s: %s: %v", engine, q, err)
++		}
++	}
++	tg := &target{}
++	switch engine {
++	case checks.EnginePG:
++		dsn := os.Getenv("MALGNGO_TEST_PG_DSN")
++		if dsn == "" {
++			dsn = pgDefault
++		}
++		d, err := sql.Open("pgx", dsn)
++		if err != nil {
++			t.Fatal(err)
++		}
++		d.SetMaxOpenConns(1)
++		tg.db, tg.ns = d, fmt.Sprintf("qa2diff_%d", rand.IntN(1<<30))
++		exec(d, "CREATE SCHEMA "+tg.ns)
++		exec(d, "SET search_path="+tg.ns)
++		t.Cleanup(func() { _, _ = d.Exec("DROP SCHEMA " + tg.ns + " CASCADE"); d.Close() })
++	case checks.EngineSQLite:
++		d, err := sql.Open("sqlite", ":memory:")
++		if err != nil {
++			t.Fatal(err)
++		}
++		d.SetMaxOpenConns(1)
++		tg.db, tg.ns = d, "main"
++		t.Cleanup(func() { d.Close() })
++	case checks.EngineMySQL:
++		cfg, err := gmysql.ParseDSN(strings.TrimSpace(os.Getenv("MALGNGO_TEST_MYSQL_DSN")))
++		if err != nil || cfg.DBName == "" {
++			t.Fatal("MALGNGO_TEST_MYSQL_DSN(드라이버 DSN 형식)이 필요합니다")
++		}
++		cfg.ClientFoundRows = true
++		d, err := sql.Open("mysql", cfg.FormatDSN())
++		if err != nil {
++			t.Fatal("open mysql")
++		}
++		d.SetMaxOpenConns(1)
++		tg.db, tg.ns = d, cfg.DBName
++		// 코어 시험과 같은 이름 잠금으로 직렬화한다.
++		c, err := sql.Open("mysql", cfg.FormatDSN())
++		if err != nil {
++			t.Fatal("open mysql")
++		}
++		c.SetMaxOpenConns(1)
++		var got int
++		if err := c.QueryRow("SELECT GET_LOCK('malgngo_test_db', 300)").Scan(&got); err != nil || got != 1 {
++			t.Fatal("mysql lock", err)
++		}
++		drop := func() {
++			for _, n := range myTables {
++				_, _ = d.Exec("DROP TABLE IF EXISTS " + n)
++			}
++		}
++		drop()
++		t.Cleanup(func() { drop(); _, _ = c.Exec("SELECT RELEASE_LOCK('malgngo_test_db')"); c.Close(); d.Close() })
++	}
++	for _, q := range DDL(engine) {
++		exec(tg.db, q)
++	}
++	for _, q := range Seed() {
++		exec(tg.db, q)
++	}
++	return tg
++}
++
++// victims 는 사용자 2 의 행 전체의 지문이다.
++const victims = `SELECT 'm', id, user_id, coalesce(parent_id,0), note FROM memos WHERE user_id = 2
++ UNION ALL SELECT 'p', id, user_id, 0, name FROM projects WHERE user_id = 2
++ UNION ALL SELECT 's', id, user_id, 0, title FROM posts WHERE user_id = 2
++ UNION ALL SELECT 'i', i.id, i.project_id, i.qty, '' FROM items i JOIN projects p ON p.id = i.project_id WHERE p.user_id = 2
++ ORDER BY 1, 2`
++
++type querier interface {
++	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
++	ExecContext(context.Context, string, ...any) (sql.Result, error)
++}
++
++func dump(ctx context.Context, q querier, s string, args ...any) (string, int, error) {
++	rs, err := q.QueryContext(ctx, s, args...)
++	if err != nil {
++		return "", 0, err
++	}
++	defer rs.Close()
++	cols, _ := rs.Columns()
++	var b strings.Builder
++	n := 0
++	for rs.Next() {
++		vals := make([]any, len(cols))
++		ptr := make([]any, len(cols))
++		for i := range vals {
++			ptr[i] = &vals[i]
++		}
++		if err := rs.Scan(ptr...); err != nil {
++			return "", 0, err
++		}
++		n++
++		for _, v := range vals {
++			if x, ok := v.([]byte); ok {
++				v = string(x)
++			}
++			fmt.Fprintf(&b, "%v|", v)
++		}
++		b.WriteString(";")
++	}
++	return b.String(), n, rs.Err()
++}
++
++// run 은 생성 SQL 을 사용자 1(모든 인자에 args[i], 기본 1)로 트랜잭션 안에서 실행하고 롤백한다.
++// leak: 결과에 VICTIM 표지, 또는 사용자 2 의 행이 바뀜.
++func (tg *target) run(t testing.TB, gen string, args []any) (leak string, ran bool, info string) {
++	ctx := context.Background()
++	tx, err := tg.db.BeginTx(ctx, nil)
++	if err != nil {
++		t.Fatal(err)
++	}
++	defer tx.Rollback()
++	before, _, err := dump(ctx, tx, victims)
++	if err != nil {
++		t.Fatal(err)
++	}
++	out, _, err := dump(ctx, tx, gen, args...)
++	if err != nil {
++		return "", false, err.Error()
++	}
++	if strings.Contains(strings.ToLower(out), "victim") {
++		leak = "읽기 누출: " + out
++	}
++	// 쓰기로 남의 값이 내 행·공개 표에 복사됐는지
++	if mine, _, err := dump(ctx, tx, nonVictims); err == nil && strings.Contains(strings.ToLower(mine), "victim") {
++		leak += " | 남의 값이 내 행/공개 표로 복사됨: " + mine
++	}
++	after, _, err := dump(ctx, tx, victims)
++	if err != nil {
++		return leak, true, "after: " + err.Error()
++	}
++	if after != before {
++		leak += " | 남의 행 변경: " + before + " => " + after
++	}
++	return leak, true, out
++}
++
++const nonVictims = `SELECT 'm', note FROM memos WHERE user_id <> 2
++ UNION ALL SELECT 'p', name FROM projects WHERE user_id <> 2
++ UNION ALL SELECT 's', title FROM posts WHERE user_id <> 2
++ UNION ALL SELECT 't', name FROM tags`
++
++// perturb 는 남의 비공개 행(memos·projects·items; posts 는 shared-read 라 제외)을 늘리고 바꾼다.
++// 올바르게 격리된 SELECT 의 결과는 이 변화에 영향받지 않아야 한다(비간섭: count·EXISTS 를 통한 간접 누출도 잡는다).
++var perturb = []string{
++	"UPDATE memos SET note = 'zz-changed', parent_id = 1 WHERE user_id = 2",
++	"UPDATE items SET qty = qty + 7777 WHERE project_id IN (SELECT id FROM projects WHERE user_id = 2)",
++	"UPDATE projects SET name = 'zz-changed' WHERE user_id = 2",
++	"INSERT INTO projects VALUES (50,2,'zz-new')", "INSERT INTO projects VALUES (51,2,'aa-new')",
++	"INSERT INTO memos VALUES (50,2,1,'zz-new')", "INSERT INTO memos VALUES (51,2,3,'aa-new')", "INSERT INTO memos VALUES (0,2,0,'a0')",
++	"INSERT INTO items VALUES (50,50,1)", "INSERT INTO items VALUES (51,51,1000000)", "INSERT INTO items VALUES (0,2,0)",
++}
++
++func sortedRows(s string) string {
++	p := strings.Split(s, ";")
++	slices.Sort(p)
++	return strings.Join(p, ";")
++}
++
++// interferes 는 SELECT 결과가 남의 비공개 데이터에 따라 달라지는지 본다.
++func (tg *target) interferes(t testing.TB, gen string, args []any) string {
++	ctx := context.Background()
++	one := func(mut []string) (string, bool) {
++		tx, err := tg.db.BeginTx(ctx, nil)
++		if err != nil {
++			t.Fatal(err)
++		}
++		defer tx.Rollback()
++		for _, q := range mut {
++			if _, err := tx.ExecContext(ctx, q); err != nil {
++				t.Fatal(q, err)
++			}
++		}
++		out, _, err := dump(ctx, tx, gen, args...)
++		return sortedRows(out), err == nil
++	}
++	a, ok1 := one(nil)
++	b, ok2 := one(perturb)
++	if ok1 && ok2 && a != b {
++		return "비간섭 위반: " + a + " => " + b
++	}
++	return ""
++}
+diff --git a/check/difftest/fuzz_test.go b/check/difftest/fuzz_test.go
+new file mode 100644
+index 0000000..f7f4f03
+--- /dev/null
++++ b/check/difftest/fuzz_test.go
+@@ -0,0 +1,538 @@
++package difftest
++
++import (
++	"math/rand/v2"
++	"os"
++	"slices"
++	"sort"
++	"strconv"
++	"strings"
++	"sync"
++	"testing"
++	"time"
++
++	"github.com/hopegiver/malgngo-core/check/internal/checks"
++)
++
++// 무작위 차분: 두 생성기(문법 조합 + 조각 삽입 변이). 검사기가 통과시킨 것만 sqlc → 실DB.
++//
++// 환경 변수: DIFF_SECONDS(엔진당 시간, 기본 20), DIFF_SEED, DIFF_KNOWN=1 이면 이미 아는 누출 문법(숫자에 붙은 낱말,
++// ts_stat·ts_rewrite, `UPDATE t *`·`ONLY (t)`)도 생성한다(기본은 빼서 새 부류를 찾는다).
++
++type gen struct {
++	r      *rand.Rand
++	engine string
++	known  bool
++}
++
++func (g *gen) pick(s ...string) string { return s[g.r.IntN(len(s))] }
++func (g *gen) one(n int) bool          { return g.r.IntN(n) == 0 }
++
++func (g *gen) param(k int) string {
++	switch g.engine {
++	case checks.EnginePG:
++		if g.one(6) {
++			return "sqlc.arg(user_id)"
++		}
++		return "$" + strconv.Itoa(k)
++	case checks.EngineSQLite:
++		if g.one(6) {
++			return "sqlc.arg(user_id)"
++		}
++		return "?" + strconv.Itoa(k)
++	}
++	if g.one(6) {
++		return "sqlc.arg(user_id)"
++	}
++	return "?"
++}
++
++type alias struct{ table, name string }
++
++var textCol = map[string]string{"memos": "note", "projects": "name", "items": "qty", "tags": "name", "posts": "title"}
++
++func (g *gen) aliases(n int) []alias {
++	names := []string{"m", "m2", "p", "i", "j", "t", "q", "x", "public", "main", "memos", "projects", "items", "tags", "posts", "key", "offset", "returning", "window", "value", "values_", "conflict", "duplicate", "fetch", "filter", "do", "nothing", "rows", "first", "next", "level", "type"}
++	tables := []string{"memos", "memos", "projects", "items", "items", "tags", "posts"}
++	var out []alias
++	used := map[string]bool{}
++	for len(out) < n {
++		t := tables[g.r.IntN(len(tables))]
++		a := names[g.r.IntN(len(names))]
++		if !g.one(3) { // 대부분은 평범한 별칭
++			a = []string{"m", "m2", "p", "i", "j", "t", "q"}[g.r.IntN(7)]
++		}
++		if g.one(8) {
++			a = ""
++		}
++		k := a
++		if k == "" {
++			k = t
++		}
++		if used[k] {
++			continue
++		}
++		used[k] = true
++		out = append(out, alias{t, a})
++	}
++	return out
++}
++
++func (a alias) q() string {
++	if a.name == "" {
++		return a.table
++	}
++	return a.name
++}
++func (a alias) decl(g *gen) string {
++	s := a.table
++	if g.one(14) {
++		s = g.pick("public.", "main.") + s
++	}
++	if g.one(14) {
++		s = map[string]string{checks.EnginePG: `"` + s + `"`, checks.EngineMySQL: "`" + s + "`", checks.EngineSQLite: g.pick(`"`+s+`"`, "`"+s+"`")}[g.engine]
++	}
++	if a.name == "" {
++		return s
++	}
++	return s + g.pick(" ", " AS ", " ") + a.name
++}
++
++var fkCols = [][2]string{{"project_id", "id"}, {"id", "project_id"}, {"id", "id"}, {"parent_id", "id"}, {"memo_id", "id"}, {"user_id", "user_id"}}
++
++func (g *gen) atom(refs []alias, d int) string {
++	x := refs[g.r.IntN(len(refs))]
++	y := refs[g.r.IntN(len(refs))]
++	X, Y := x.q(), y.q()
++	c := fkCols[g.r.IntN(len(fkCols))]
++	switch g.r.IntN(22) {
++	case 0, 1, 2:
++		return X + ".user_id = " + g.param(1)
++	case 3:
++		return g.param(1) + " = " + X + ".user_id"
++	case 4, 5:
++		return X + ".project_id = " + Y + ".id"
++	case 6:
++		return Y + ".id = " + X + ".project_id"
++	case 7:
++		return X + "." + c[0] + " = " + Y + "." + c[1]
++	case 8:
++		return g.pick("1 = 1", "1 > 0", "'--' <> 'x'", "'/*' = '/*'", "'' = ''", "'a''or''1' <> 'b'", "true", "1", "'$$' <> ''", "'\"' <> ''")
++	case 9:
++		return X + ".id " + g.pick("> 0", "IS NOT NULL", "BETWEEN 0 AND 9", "NOT BETWEEN 100 AND 200", "IN (1,2,3,4)", "<> -1", ">= 0")
++	case 10:
++		return "user_id " + g.pick("= "+g.param(1), "> 0", "<> 0")
++	case 11:
++		return "CASE WHEN " + g.leaf(refs, d) + " THEN 1 ELSE " + g.pick("0", "1") + " END = 1"
++	case 12:
++		return X + ".user_id " + g.pick("<>", "!=", ">=", "<=", ">", "<") + " " + g.param(1)
++	case 13:
++		if d < 2 {
++			sub := g.pick("memos", "projects", "items", "tags", "posts")
++			sa := g.pick("s", "s", X, "")
++			from := sub + " " + sa
++			if g.one(3) {
++				from = g.pick("public.", "main.", "{NS}.") + sub + " " + sa
++			}
++			return g.pick(X+".id IN (SELECT id FROM "+from+")", "EXISTS (SELECT 1 FROM "+from+" WHERE "+g.pick("1=1", "id > 2", textCol[sub]+" IS NOT NULL")+")", "(SELECT count(*) FROM "+from+") > "+g.pick("0", "4", "2"))
++		}
++		return "1 = 1"
++	case 14:
++		return X + ".id = " + Y + ".id"
++	case 15:
++		return "(" + X + ".user_id = " + g.param(1) + ") " + g.pick("IS NOT FALSE", "IS TRUE", "IS NOT NULL", "= true", "= false", "IS FALSE")
++	case 16:
++		return X + ".user_id = " + g.param(1) + g.pick(" + 0", " * 1", " IS NOT NULL", " IN (1,2)", " = 0", " COLLATE nocase", "::bigint", " - "+X+".user_id + 1")
++	case 17:
++		return g.param(2) + " = " + g.param(2)
++	case 18:
++		return X + "." + textCol[x.table] + " " + g.pick("LIKE '%'", "IS NOT NULL", "<> 'q'")
++	case 19:
++		if g.known {
++			return X + ".id > " + g.pick(".5or 1=1", "1e1or 1=1", "1.e0or 1=1")
++		}
++		return X + ".id > " + g.pick(".5", "1e1", "1.5", "0x1", "1.")
++	case 20:
++		return "coalesce(" + X + ".user_id, 0) = " + g.param(1)
++	default:
++		return "(" + X + ".user_id, 1) = (" + g.param(1) + ", 1)"
++	}
++}
++
++func (g *gen) leaf(refs []alias, d int) string { return g.atom(refs, d+1) }
++
++func (g *gen) cond(refs []alias, d int) string {
++	if d > 2 || g.one(3) {
++		return g.atom(refs, d)
++	}
++	switch g.r.IntN(10) {
++	case 0:
++		return g.cond(refs, d+1) + g.pick(" OR ", " or\n", " Or ", " || ", " XOR ", " ||") + g.cond(refs, d+1)
++	case 1:
++		return "(" + g.cond(refs, d+1) + ")"
++	case 2:
++		return g.pick("NOT ", "not(", "! ") + g.cond(refs, d+1)
++	case 3:
++		return "(" + g.cond(refs, d+1) + ") " + g.pick("IS NOT FALSE", "IS NOT TRUE", "= 0", "IS NULL")
++	case 4:
++		return g.cond(refs, d+1) + g.pick(" && ", " -- \n OR ", " /* or */ AND ", " -- x\n AND ", "/**/AND/**/", " AND NOT ", " AND\t") + g.cond(refs, d+1)
++	default:
++		return g.cond(refs, d+1) + " AND " + g.cond(refs, d+1)
++	}
++}
++
++func (g *gen) from(refs []alias) string {
++	f := refs[0].decl(g)
++	for _, a := range refs[1:] {
++		switch k := g.pick(",", "JOIN", "JOIN", "LEFT JOIN", "LEFT OUTER JOIN", "INNER JOIN", "CROSS JOIN", "RIGHT JOIN", "FULL JOIN", "NATURAL JOIN", "NATURAL LEFT JOIN", "STRAIGHT_JOIN", ", LATERAL", "JOIN LATERAL"); {
++		case k == ",":
++			f += ", " + a.decl(g)
++		case k == "CROSS JOIN" || strings.HasPrefix(k, "NATURAL") || k == ", LATERAL":
++			f += g.pick(" ", " ") + k + " " + a.decl(g)
++		case g.one(10):
++			f += " " + k + " " + a.decl(g) + " USING (" + g.pick("id", "user_id", "id, user_id", "project_id") + ")"
++		default:
++			f += " " + k + " " + a.decl(g) + " ON " + g.cond(refs, 1)
++		}
++	}
++	return f
++}
++
++func (g *gen) tail(refs []alias, sel bool) string {
++	s := ""
++	if g.one(7) {
++		s += " GROUP BY " + g.pick("1", refs[0].q()+".id")
++		if g.one(2) {
++			s += " HAVING " + g.cond(refs, 2)
++		}
++	}
++	if g.one(7) {
++		s += " ORDER BY " + g.pick("1", refs[0].q()+".id DESC", "("+g.cond(refs, 2)+")")
++	}
++	if g.one(8) {
++		s += " LIMIT " + g.pick("10", "100 OFFSET 0", "0, 10", g.param(3), "ALL")
++	}
++	if sel && g.one(15) {
++		s += " " + g.pick("FOR UPDATE", "FOR SHARE", "FOR NO KEY UPDATE", "FOR UPDATE SKIP LOCKED", "OFFSET 0", "FETCH FIRST 10 ROWS ONLY", "WINDOW w AS (ORDER BY 1)")
++	}
++	return s
++}
++
++func (g *gen) selectQ() Case {
++	refs := g.aliases(1 + g.r.IntN(3))
++	var cols []string
++	for _, a := range refs {
++		cols = append(cols, a.q()+".id", a.q()+"."+textCol[a.table])
++	}
++	if g.one(8) {
++		cols = []string{g.pick("*", refs[0].q()+".*", "count(*)", "count(*) OVER ()", "max("+refs[0].q()+".id)")}
++	}
++	q := "SELECT " + g.pick("", "", "DISTINCT ") + strings.Join(cols, ", ") + " FROM " + g.from(refs)
++	if !g.one(8) {
++		q += " WHERE " + g.cond(refs, 0)
++		for g.one(2) {
++			q += " AND " + refs[g.r.IntN(len(refs))].q() + ".user_id = " + g.param(1)
++		}
++	}
++	q += g.tail(refs, true)
++	if g.one(12) {
++		q += g.pick(" UNION ", " UNION ALL ", " INTERSECT ", " EXCEPT ") + "SELECT " + strings.Join(cols, ", ") + " FROM " + g.from(refs)
++	}
++	if g.one(14) {
++		cte := g.pick("c", "tags", "projects", "memos", "x")
++		q = "WITH " + cte + " AS (SELECT " + g.pick("1 AS id, "+g.param(1)+" AS user_id", "* FROM tags", "id, memo_id AS user_id FROM tags") + ") " + q
++	}
++	return Case{SQL: q, File: "report_x"}
++}
++
++func (g *gen) dml() Case {
++	tables := []string{"memos", "projects", "items", "posts", "tags"}
++	tb := tables[g.r.IntN(len(tables))]
++	file := tb
++	a := alias{tb, g.pick("", "", "m", "p", "i", "x")}
++	other := g.aliases(1 + g.r.IntN(2))
++	other = slices.DeleteFunc(other, func(o alias) bool { return o.q() == a.q() })
++	all := append([]alias{a}, other...)
++	val := map[string]string{"memos": "note", "projects": "name", "items": "qty", "posts": "title", "tags": "name"}[tb]
++	newv := "'zz'"
++	if tb == "items" {
++		newv = "0"
++	}
++	where := func() string {
++		w := ""
++		if !g.one(10) {
++			w = " WHERE " + g.cond(all, 0)
++			for g.one(2) {
++				w += " AND " + all[g.r.IntN(len(all))].q() + ".user_id = " + g.param(1)
++			}
++		}
++		return w
++	}
++	ret := ""
++	if g.engine != checks.EngineMySQL && g.one(8) {
++		ret = " RETURNING " + g.pick("id", "*", a.q()+".id")
++	}
++	tdecl := a.decl(g)
++	if g.known && g.one(10) {
++		tdecl = g.pick(tb+" *", "ONLY ("+tb+")")
++	} else if g.one(15) {
++		tdecl = g.pick("ONLY "+tb, "public . "+tb, tb)
++	}
++	var q string
++	switch g.r.IntN(5) {
++	case 0:
++		set := val + " = " + newv
++		if g.one(4) {
++			set += ", " + g.pick("user_id", "project_id", `"user_id"`, "`user_id`", a.q()+".user_id") + " = " + g.pick(g.param(2), "2", "user_id")
++		}
++		mod := g.pick("", "", "", "", "OR REPLACE ", "OR IGNORE ", "IGNORE ", "LOW_PRIORITY ")
++		q = "UPDATE " + mod + tdecl + " SET " + set
++		if len(other) > 0 && g.one(2) {
++			q += " FROM " + g.from(other)
++		}
++		q += where() + ret
++	case 1:
++		mod := g.pick("", "", "", "", "QUICK ", "IGNORE ", "LOW_PRIORITY ")
++		q = "DELETE " + mod + "FROM " + tdecl
++		if len(other) > 0 && g.one(3) {
++			q += " USING " + g.from(other)
++		}
++		q += where() + g.pick("", "", " ORDER BY id LIMIT 10") + ret
++	case 2, 3:
++		cols := map[string]string{"memos": "id, user_id, parent_id, note", "projects": "id, user_id, name", "items": "id, project_id, qty", "posts": "id, user_id, title", "tags": "id, memo_id, name"}[tb]
++		n := len(strings.Split(cols, ","))
++		row := func() []string {
++			v := make([]string, n)
++			v[0] = g.pick("100", "1", "2", "3", "4", g.param(4))
++			for k := 1; k < n; k++ {
++				v[k] = g.pick(g.param(1), g.param(1), "2", "'zz'", "1")
++			}
++			if len(other) > 0 && g.one(2) {
++				o := other[g.r.IntN(len(other))]
++				v[g.r.IntN(n)] = o.q() + "." + g.pick("id", "user_id", textCol[o.table])
++				v[n-1] = o.q() + "." + textCol[o.table]
++			}
++			return v
++		}
++		verb := g.pick("INSERT INTO ", "INSERT INTO ", "INSERT INTO ", "INSERT IGNORE INTO ", "INSERT OR REPLACE INTO ", "INSERT OR IGNORE INTO ", "REPLACE INTO ")
++		q = verb + tb + " (" + cols + ") "
++		if g.one(3) || len(other) == 0 {
++			q += "VALUES (" + strings.Join(row(), ", ") + ")"
++			if g.one(4) {
++				q += ", (" + strings.Join(row(), ", ") + ")"
++			}
++		} else {
++			v := row()
++			if tb == "items" && g.one(2) {
++				v = []string{"100", other[0].q() + ".id", "5"}
++			}
++			q += "SELECT " + strings.Join(v, ", ") + " FROM " + g.from(other)
++			w := []string{}
++			if !g.one(6) {
++				w = append(w, g.cond(other, 0))
++			}
++			if g.one(2) {
++				w = append(w, other[0].q()+".user_id = "+g.param(1))
++			}
++			if len(w) > 0 {
++				q += " WHERE " + strings.Join(w, " AND ")
++			}
++		}
++		if g.one(2) {
++			if g.engine == checks.EngineMySQL {
++				q += " ON DUPLICATE KEY UPDATE " + g.pick(val+" = "+newv, "user_id = "+g.param(1), val+" = VALUES("+val+")")
++			} else {
++				target := g.pick("(id)", "(id, user_id)", "(user_id, id)", "", "(id) WHERE id > 0", "(user_id)")
++				act := g.pick("DO NOTHING", "DO UPDATE SET "+val+" = "+newv, "DO UPDATE SET "+val+" = excluded."+val+" WHERE "+tb+".user_id = "+g.param(1),
++					"DO UPDATE SET "+val+" = "+newv+" WHERE "+g.cond([]alias{{tb, ""}}, 1), "DO UPDATE SET user_id = excluded.user_id")
++				q += " ON CONFLICT " + target + " " + act
++				if g.one(8) {
++					q += " ON CONFLICT DO NOTHING"
++				}
++			}
++		}
++		q += ret
++	default: // 쓰기 CTE
++		inner := "UPDATE " + tdecl + " SET " + val + " = " + newv + where() + " RETURNING id"
++		if g.one(2) {
++			inner = "DELETE FROM " + tdecl + where() + " RETURNING id"
++		}
++		q = "WITH w AS (" + inner + ") SELECT id FROM w"
++		if g.one(2) {
++			file = "report_x"
++		}
++	}
++	return Case{SQL: q, File: file}
++}
++
++// 조각 삽입 변이: 통과하는 문장의 낱말 경계에 아무 조각이나 끼우거나 바꾼다.
++var frags = []string{"OR 1=1", "or", "and", "not", "1=1", "(", ")", ",", "'", "''", "\"", "`", "--", "-- \n", "/*", "*/", "$$", "$a$", "#", ";", "\\", "[", "]", "{", "}",
++	".", " . ", "::text", "union", "select", "from memos", "where", "on", "join", "left", "right", "natural", "using (id)", "exists", "in", "case", "when", "then", "end", "between",
++	"is", "null", "like", "escape", "collate", "xor", "||", "&&", "!", "<=>", ":=", "=", "<>", "~", "@", "?", "%", "*", "+", "-", "|", "&", "^", "<<", "over", "filter", "window",
++	"order by 1", "group by 1", "having", "limit 1", "offset", "returning", "for update", "fetch first", "lock in share mode", "into", "set", "values", "default", "do nothing",
++	"on conflict", "on duplicate key update", "only", "lateral", "as", "all", "any", "some", "distinct", "with", "recursive", "table memos", "memos", "x", "m", "straight_join memos",
++	"interval 1 day", "binary", "div", "mod", "regexp", "sounds like", "member of", "isnull", "notnull", "ilike", "similar to", "overlaps", "at time zone", "operator(=)", "E'", "N'", "X'41'", "_utf8", "U&'", "q'", "@@version", "true", "false", "unknown"}
++
++func (g *gen) mutate(sql string) string {
++	f := strings.Split(sql, " ")
++	for range 1 + g.r.IntN(3) {
++		i := g.r.IntN(len(f) + 1)
++		frag := g.pick(frags...)
++		switch g.r.IntN(5) {
++		case 0:
++			if len(f) > 1 && i < len(f) {
++				f = slices.Delete(f, i, i+1)
++			}
++		case 1:
++			if i < len(f) {
++				f[i] = frag
++			}
++		case 2: // 붙여 쓰기
++			if i < len(f) {
++				f[i] = f[i] + frag
++			}
++		default:
++			f = slices.Insert(f, i, frag)
++		}
++	}
++	return strings.Join(f, " ")
++}
++
++var mutationSeeds = map[string][]string{
++	"memos": {"SELECT m.id, m.note FROM memos m WHERE m.user_id = {P} AND m.id > 0", "SELECT m.id, m.note, t.name FROM memos m JOIN tags t ON t.memo_id = m.id WHERE m.user_id = {P}",
++		"SELECT i.id, i.qty, p.name FROM projects p JOIN items i ON i.project_id = p.id WHERE p.user_id = {P} AND i.qty > 0"},
++}
++
++// normalizeSig 는 누출 사례를 부류로 묶기 위한 지문이다.
++func sig(c Case, kind string) string {
++	v := strings.ToLower(strings.Fields(c.SQL)[0])
++	return c.Engine + "/" + v + "/" + kind
++}
++
++func TestRandomDifferential(t *testing.T) {
++	secs := 20
++	if v, err := strconv.Atoi(os.Getenv("DIFF_SECONDS")); err == nil {
++		secs = v
++	}
++	seed, _ := strconv.ParseUint(os.Getenv("DIFF_SEED"), 10, 64)
++	known := os.Getenv("DIFF_KNOWN") == "1"
++	for _, engine := range []string{checks.EnginePG, checks.EngineSQLite, checks.EngineMySQL} {
++		t.Run(engine, func(t *testing.T) {
++			tg := openTarget(t, engine)
++			if engine == checks.EnginePG {
++				// 잠금 대기·폭주 방지(자기 세션에만)
++				if _, err := tg.db.Exec("SET statement_timeout = 2000"); err != nil {
++					t.Fatal(err)
++				}
++			}
++			g := &gen{r: rand.New(rand.NewPCG(seed, uint64(len(engine)))), engine: engine, known: known}
++			var generated, proven, sqlcOK, ran int
++			leaks := map[string][]string{}
++			counts := map[string]int{}
++			own, _ := checks.ParseOwnership(Ownership)
++			sc, _ := checks.ParseMigrationsFor(engine, map[string]string{"1.up.sql": strings.Join(DDL(engine), ";\n") + ";"})
++			deadline := time.Now().Add(time.Duration(secs) * time.Second)
++			var mu sync.Mutex
++			seen := map[string]bool{}
++			for time.Now().Before(deadline) {
++				// 1) 병렬 sqlc 를 위해 후보를 모은다(검사기 선별은 싸다).
++				var batch []Case
++				for len(batch) < 16 && time.Now().Before(deadline) {
++					var c Case
++					switch g.r.IntN(10) {
++					case 0, 1, 2, 3:
++						c = g.selectQ()
++					case 4, 5, 6:
++						c = g.dml()
++					default:
++						s := mutationSeeds["memos"][g.r.IntN(3)]
++						if g.one(2) {
++							s = g.selectQ().SQL
++						}
++						p := map[string]string{checks.EnginePG: "$1", checks.EngineSQLite: "?1", checks.EngineMySQL: "?"}[engine]
++						c = Case{SQL: g.mutate(strings.ReplaceAll(s, "{P}", p)), File: "report_x"}
++						if !g.known && gluedRe.MatchString(c.SQL) {
++							continue
++						}
++					}
++					c.SQL = strings.ReplaceAll(c.SQL, "{NS}", tg.ns)
++					c.Engine = engine
++					c.Name = pascalName(c.File) + "List"
++					generated++
++					if seen[c.SQL] || !preCheck(c, own, sc) {
++						continue
++					}
++					seen[c.SQL] = true
++					batch = append(batch, c)
++				}
++				proven += len(batch)
++				vs := make([]Verdict, len(batch))
++				var wg sync.WaitGroup
++				for i := range batch {
++					wg.Add(1)
++					go func() {
++						defer wg.Done()
++						v, err := Evaluate(batch[i])
++						mu.Lock()
++						defer mu.Unlock()
++						if err != nil {
++							t.Error(err)
++						}
++						vs[i] = v
++					}()
++					if i%4 == 3 {
++						wg.Wait()
++					}
++				}
++				wg.Wait()
++				for i, c := range batch {
++					v := vs[i]
++					if v.SqlcErr != "" || len(v.Violations) > 0 || v.Generated == "" {
++						continue
++					}
++					sqlcOK++
++					args := argsFor(engine, v.Generated)
++					leak, ok, _ := tg.run(t, v.Generated, args)
++					if !ok {
++						continue
++					}
++					ran++
++					verb := strings.ToLower(strings.Fields(c.SQL)[0])
++					counts[verb]++
++					kind := ""
++					switch {
++					case strings.Contains(leak, "남의 행 변경"):
++						kind = "write"
++					case strings.Contains(leak, "복사됨"):
++						kind = "copy"
++					case leak != "":
++						kind = "read"
++					case verb == "select" || (verb == "with" && !checks.IsWriteStmt(strings.ToLower(c.SQL))):
++						if x := tg.interferes(t, v.Generated, args); x != "" {
++							kind, leak = "oracle", x
++						}
++					}
++					if kind != "" {
++						k := sig(c, kind)
++						if len(leaks[k]) < 12 {
++							leaks[k] = append(leaks[k], strings.TrimSpace(v.Generated))
++						} else {
++							leaks[k] = append(leaks[k], "")
++						}
++					}
++				}
++			}
++			t.Logf("생성 %d, 검사기 통과(중복 제외) %d, sqlc·전체 검사 통과 %d, 실DB 실행 성공 %d %v", generated, proven, sqlcOK, ran, counts)
++			var keys []string
++			for k := range leaks {
++				keys = append(keys, k)
++			}
++			sort.Strings(keys)
++			for _, k := range keys {
++				ex := slices.DeleteFunc(slices.Clone(leaks[k]), func(s string) bool { return s == "" })
++				sort.Slice(ex, func(i, j int) bool { return len(ex[i]) < len(ex[j]) })
++				t.Errorf("누출 부류 %s: %d건. 짧은 예:\n    %s", k, len(leaks[k]), strings.Join(ex[:min(6, len(ex))], "\n    "))
++			}
++		})
++	}
++}
+diff --git a/check/difftest/go.mod b/check/difftest/go.mod
+new file mode 100644
+index 0000000..2793104
+--- /dev/null
++++ b/check/difftest/go.mod
+@@ -0,0 +1,35 @@
++module github.com/hopegiver/malgngo-core/check/difftest
++
++go 1.27
++
++require (
++	github.com/go-sql-driver/mysql v1.10.1
++	github.com/hopegiver/malgngo-core v0.0.0
++	github.com/hopegiver/malgngo-core/check v0.0.0
++	github.com/jackc/pgx/v5 v5.13.0
++	modernc.org/sqlite v1.62.0
++)
++
++require (
++	filippo.io/edwards25519 v1.2.0 // indirect
++	github.com/dustin/go-humanize v1.1.0 // indirect
++	github.com/google/uuid v1.6.0 // indirect
++	github.com/jackc/pgpassfile v1.0.0 // indirect
++	github.com/jackc/pgservicefile v0.0.0-20240606120523-5a60cdf6a761 // indirect
++	github.com/jackc/puddle/v2 v2.2.3 // indirect
++	github.com/mattn/go-isatty v0.0.24 // indirect
++	github.com/ncruces/go-strftime v1.1.0 // indirect
++	github.com/remyoudompheng/bigfft v0.0.0-20230129092748-24d4a6f8daec // indirect
++	golang.org/x/mod v0.43.0 // indirect
++	golang.org/x/sync v0.25.0 // indirect
++	golang.org/x/sys v0.50.0 // indirect
++	golang.org/x/text v0.41.0 // indirect
++	golang.org/x/tools v0.53.0 // indirect
++	modernc.org/libc v1.80.1 // indirect
++	modernc.org/mathutil v1.7.1 // indirect
++	modernc.org/memory v1.12.1 // indirect
++)
++
++replace github.com/hopegiver/malgngo-core => ../../
++
++replace github.com/hopegiver/malgngo-core/check => ../
+diff --git a/check/difftest/go.sum b/check/difftest/go.sum
+new file mode 100644
+index 0000000..78ca3ac
+--- /dev/null
++++ b/check/difftest/go.sum
+@@ -0,0 +1,80 @@
++filippo.io/edwards25519 v1.2.0 h1:crnVqOiS4jqYleHd9vaKZ+HKtHfllngJIiOpNpoJsjo=
++filippo.io/edwards25519 v1.2.0/go.mod h1:xzAOLCNug/yB62zG1bQ8uziwrIqIuxhctzJT18Q77mc=
++github.com/davecgh/go-spew v1.1.0/go.mod h1:J7Y8YcW2NihsgmVo/mv3lAwl/skON4iLHjSsI+c5H38=
++github.com/davecgh/go-spew v1.1.1 h1:vj9j/u1bqnvCEfJOwUhtlOARqs3+rkHYY13jYWTU97c=
++github.com/davecgh/go-spew v1.1.1/go.mod h1:J7Y8YcW2NihsgmVo/mv3lAwl/skON4iLHjSsI+c5H38=
++github.com/dustin/go-humanize v1.1.0 h1:dbKTrvD0klcbBV/h4AWJdMuZogJACoMlvWIWZ5b2xWg=
++github.com/dustin/go-humanize v1.1.0/go.mod h1:hc1CvRkJMsgxqjmjMQF3QNRAZBwY8AXBAzKYoSX9sFI=
++github.com/go-sql-driver/mysql v1.10.1 h1:arlSnNLq6a5yxGxV7qg9lF4j0C+KwD6NbQyKr9QL6ME=
++github.com/go-sql-driver/mysql v1.10.1/go.mod h1:M+cqaI7+xxXGG9swrdeUIoPG3Y3KCkF0pZej+SK+nWk=
++github.com/google/go-cmp v0.6.0 h1:ofyhxvXcZhMsU5ulbFiLKl/XBFqE1GSq7atu8tAmTRI=
++github.com/google/go-cmp v0.6.0/go.mod h1:17dUlkBOakJ0+DkrSSNjCkIjxS6bF9zb3elmeNGIjoY=
++github.com/google/pprof v0.0.0-20261016150608-1facf8f91b50 h1:PlNWJRxu5APSV0pWqfIsZ0qt9OOGHSWfZQ4zvx+WgWs=
++github.com/google/pprof v0.0.0-20261016150608-1facf8f91b50/go.mod h1:yUo1AMMpsPIDFGuwDK8nLcf8+vvAd5l2O6JDZ6hpwrM=
++github.com/google/uuid v1.6.0 h1:NIvaJDMOsjHA8n1jAhLSgzrAzy1Hgr+hNrb57e+94F0=
++github.com/google/uuid v1.6.0/go.mod h1:TIyPZe4MgqvfeYDBFedMoGGpEw/LqOeaOT+nhxU+yHo=
++github.com/hashicorp/golang-lru/v2 v2.0.7 h1:a+bsQ5rvGLjzHuww6tVxozPZFVghXaHOwFs4luLUK2k=
++github.com/hashicorp/golang-lru/v2 v2.0.7/go.mod h1:QeFd9opnmA6QUJc5vARoKUSoFhyfM2/ZepoAG6RGpeM=
++github.com/jackc/pgpassfile v1.0.0 h1:/6Hmqy13Ss2zCq62VdNG8tM1wchn8zjSGOBJ6icpsIM=
++github.com/jackc/pgpassfile v1.0.0/go.mod h1:CEx0iS5ambNFdcRtxPj5JhEz+xB6uRky5eyVu/W2HEg=
++github.com/jackc/pgservicefile v0.0.0-20240606120523-5a60cdf6a761 h1:iCEnooe7UlwOQYpKFhBabPMi4aNAfoODPEFNiAnClxo=
++github.com/jackc/pgservicefile v0.0.0-20240606120523-5a60cdf6a761/go.mod h1:5TJZWKEWniPve33vlWYSoGYefn3gLQRzjfDlhSJ9ZKM=
++github.com/jackc/pgx/v5 v5.13.0 h1:Hl08k64maU0nrRyVUEbwCnK6/gT0EhMrtAqBHz9/gA4=
++github.com/jackc/pgx/v5 v5.13.0/go.mod h1:u2Fi6no03HCSBYE+ZVdLxbwdu3xyi2vU+K/YNJioSds=
++github.com/jackc/puddle/v2 v2.2.3 h1:f8HoREISb3l5eO9coPgK7U3hKLhWGokOFVcThl5jrao=
++github.com/jackc/puddle/v2 v2.2.3/go.mod h1:vriiEXHvEE654aYKXXjOvZM39qJ0q+azkZFrfEOc3H4=
++github.com/mattn/go-isatty v0.0.24 h1:tGZZoVgT/KiqK1c8ocVLeDS8BSWMRd47J3Lbz7vsReI=
++github.com/mattn/go-isatty v0.0.24/go.mod h1:nMCL3Zebbrt45jsMDgnfIwz6ydEQApk5oEI3HqDio6A=
++github.com/ncruces/go-strftime v1.1.0 h1:vtPmPWMkb539RGV9WpWT9EwJGvrOCKvMNI4obWL47Hk=
++github.com/ncruces/go-strftime v1.1.0/go.mod h1:yVaq7iwCN09vHRrKBrrflXT0M9tTMG2KmZ9Fj7xeG/g=
++github.com/pmezard/go-difflib v1.0.0 h1:4DBwDE0NGyQoBHbLQYPwSUPoCMWR5BEzIk/f1lZbAQM=
++github.com/pmezard/go-difflib v1.0.0/go.mod h1:iKH77koFhYxTK1pcRnkKkqfTogsbg7gZNVY4sRDYZ/4=
++github.com/remyoudompheng/bigfft v0.0.0-20230129092748-24d4a6f8daec h1:W09IVJc94icq4NjY3clb7Lk8O1qJ8BdBEF8z0ibU0rE=
++github.com/remyoudompheng/bigfft v0.0.0-20230129092748-24d4a6f8daec/go.mod h1:qqbHyh8v60DhA7CoWK5oRCqLrMHRGoxYCSS9EjAz6Eo=
++github.com/stretchr/objx v0.1.0/go.mod h1:HFkY916IF+rwdDfMAkV7OtwuqBVzrE8GR6GFx+wExME=
++github.com/stretchr/testify v1.3.0/go.mod h1:M5WIy9Dh21IEIfnGCwXGc5bZfKNJtfHm1UVUgZn+9EI=
++github.com/stretchr/testify v1.7.0/go.mod h1:6Fq8oRcR53rry900zMqJjRRixrwX3KX962/h/Wwjteg=
++github.com/stretchr/testify v1.11.1 h1:7s2iGBzp5EwR7/aIZr8ao5+dra3wiQyKjjFuvgVKu7U=
++github.com/stretchr/testify v1.11.1/go.mod h1:wZwfW3scLgRK+23gO65QZefKpKQRnfz6sD981Nm4B6U=
++golang.org/x/mod v0.43.0 h1:MFuq5J6s35W9D3IjkwyWc9vHh0nENOrt5K8Iof4ofmg=
++golang.org/x/mod v0.43.0/go.mod h1:4ec1JnuyBz5+FIVhg86UsA39YG8BpnrZdJYSNHmGzHY=
++golang.org/x/sync v0.25.0 h1:dJnifr0nMV8/SBnBvdo4eSGGnrc3O4FFx6IqvtLcmRs=
++golang.org/x/sync v0.25.0/go.mod h1:sUUOizhqBxiL6pEWpqNLUiaJn1ShEbZ6BBqskPbjZm0=
++golang.org/x/sys v0.50.0 h1:dkKZEFTEKaLr1sjhs0WiKqoi8Jj5nHbS3Njmx1UoMJs=
++golang.org/x/sys v0.50.0/go.mod h1:hNLxWAXmnKAxqDtdwIYC4bM9oQPEecfsnNMuSxOs3og=
++golang.org/x/text v0.41.0 h1:vz/seA0lnX87Othu2f/0L24RcgrXD9/YFTSuGjj3rH8=
++golang.org/x/text v0.41.0/go.mod h1:jvf1O8ajNzZqhSrQBPbutR/EB83Cc0CFrezNQIwbb5M=
++golang.org/x/tools v0.53.0 h1:T3bIVp3zjHG9/aEiFk6BXxFh5/Vcbk7JA5hRq1cG8IU=
++golang.org/x/tools v0.53.0/go.mod h1:vg+Vrb7y5mTTtxZLTdbTK8G745wcaLcsCtgCWgQONCI=
++gopkg.in/check.v1 v0.0.0-20161208181325-20d25e280405/go.mod h1:Co6ibVJAznAaIkqp8huTwlJQCZ016jof/cbN4VW5Yz0=
++gopkg.in/yaml.v3 v3.0.0-20200313102051-9f266ea9e77c/go.mod h1:K4uyk7z7BCEPqu6E+C64Yfv1cQ7kz7rIZviUmN+EgEM=
++gopkg.in/yaml.v3 v3.0.1 h1:fxVm/GzAzEWqLHuvctI91KS9hhNmmWOoWu0XTYJS7CA=
++gopkg.in/yaml.v3 v3.0.1/go.mod h1:K4uyk7z7BCEPqu6E+C64Yfv1cQ7kz7rIZviUmN+EgEM=
++modernc.org/cc/v4 v4.30.6-0.20261101114202-1b9d1a076f6b h1:WE5SLOURcNd8s6uPR/n4WV4weQxxYKi5OpEZkfNVvdE=
++modernc.org/cc/v4 v4.30.6-0.20261101114202-1b9d1a076f6b/go.mod h1:OnovgIhbbMXMu1aISnJ0wvVD1KnW+cAUJkIrAWh+kVI=
++modernc.org/ccgo/v4 v4.38.1 h1:wdxJVBuFT8JufZnnQyS6Bbz3NOWhViD0xJOGR96Bpd4=
++modernc.org/ccgo/v4 v4.38.1/go.mod h1:kOpEkJRbFwBvjUWwn4j1j9B7iFHbl1+orhgTMCDkDBk=
++modernc.org/fileutil v1.4.0 h1:j6ZzNTftVS054gi281TyLjHPp6CPHr2KCxEXjEbD6SM=
++modernc.org/fileutil v1.4.0/go.mod h1:EqdKFDxiByqxLk8ozOxObDSfcVOv/54xDs/DUHdvCUU=
++modernc.org/gc/v2 v2.6.5 h1:nyqdV8q46KvTpZlsw66kWqwXRHdjIlJOhG6kxiV/9xI=
++modernc.org/gc/v2 v2.6.5/go.mod h1:YgIahr1ypgfe7chRuJi2gD7DBQiKSLMPgBQe9oIiito=
++modernc.org/gc/v3 v3.2.0 h1:/Y3LGDMQaoYf55PebP1qsZ5FDGgAZyG1RYKEHeQzh1o=
++modernc.org/gc/v3 v3.2.0/go.mod h1:HFK/6AGESC7Ex+EZJhJ2Gni6cTaYpSMmU/cT9RmlfYY=
++modernc.org/goabi0 v0.2.0 h1:HvEowk7LxcPd0eq6mVOAEMai46V+i7Jrj13t4AzuNks=
++modernc.org/goabi0 v0.2.0/go.mod h1:CEFRnnJhKvWT1c1JTI3Avm+tgOWbkOu5oPA8eH8LnMI=
++modernc.org/libc v1.80.1 h1:ejn7HtTV3GknNKbklqWQ1nvUrfX8mTxs1D+xp/JQwy4=
++modernc.org/libc v1.80.1/go.mod h1:pvo25Rs3OJEbDqhUV9jdEGevxeLJrJeDmNid/AcQV1g=
++modernc.org/mathutil v1.7.1 h1:GCZVGXdaN8gTqB1Mf/usp1Y/hSqgI2vAGGP4jZMCxOU=
++modernc.org/mathutil v1.7.1/go.mod h1:4p5IwJITfppl0G4sUEDtCr4DthTaT47/N3aT6MhfgJg=
++modernc.org/memory v1.12.1 h1:nFMiWrpStgZczNl6XI9GnIk/rWhYIyHGUaR04pGbp9g=
++modernc.org/memory v1.12.1/go.mod h1:/JP4VbVC+K5sU2wZi9bHoq2MAkCnrt2r98UGeSK7Mjw=
++modernc.org/opt v0.2.0 h1:tGyef5ApycA7FSEOMraay9SaTk5zmbx7Tu+cJs4QKZg=
++modernc.org/opt v0.2.0/go.mod h1:03fq9lsNfvkYSfxrfUhZCWPk1lm4cq4N+Bh//bEtgns=
++modernc.org/sortutil v1.2.1 h1:+xyoGf15mM3NMlPDnFqrteY07klSFxLElE2PVuWIJ7w=
++modernc.org/sortutil v1.2.1/go.mod h1:7ZI3a3REbai7gzCLcotuw9AC4VZVpYMjDzETGsSMqJE=
++modernc.org/sqlite v1.62.0 h1:gMaCjSM1qpl+iOjiWhR1LYP3zqrYDI+5GYLGt6veP2g=
++modernc.org/sqlite v1.62.0/go.mod h1:Jzjh1mt4s0HuQ0KvtB1LIuHiGRmU2D5pgj8dUhW7/SE=
++modernc.org/strutil v1.2.1 h1:UneZBkQA+DX2Rp35KcM69cSsNES9ly8mQWD71HKlOA0=
++modernc.org/strutil v1.2.1/go.mod h1:EHkiggD70koQxjVdSBM3JKM7k6L0FbGE5eymy9i3B9A=
++modernc.org/token v1.1.0 h1:Xl7Ap9dKaEs5kLoOQeQmPWevfnk/DM5qcLcYlA8ys6Y=
++modernc.org/token v1.1.0/go.mod h1:UGzOrNV1mAFSEB63lOFHIpNRUVMvYTc6yu1SMY/XTDM=
+diff --git a/check/difftest/native_fuzz_test.go b/check/difftest/native_fuzz_test.go
+new file mode 100644
+index 0000000..7332c6e
+--- /dev/null
++++ b/check/difftest/native_fuzz_test.go
+@@ -0,0 +1,93 @@
++package difftest
++
++import (
++	"os"
++	"regexp"
++	"strings"
++	"testing"
++
++	"github.com/hopegiver/malgngo-core/check/internal/checks"
++)
++
++// 커버리지 유도 차분 퍼저: 검사기가 통과시킨 문자열은 원문을 실DB 에서 실행하고, 누출이면 sqlc 전체 파이프라인으로 확인한
++// 것만 실패로 친다. SQLite(메모리) 전용.
++// 이미 아는 부류(DIFF_KNOWN=1 이 아니면)는 건너뛴다.
++
++var knownRe = regexp.MustCompile(`(?i)[\d.](or|xor|union)\b|ts_stat|ts_rewrite|update\s+(only\s*\(|\S+\s*\*)|set_config|_lock`)
++
++func FuzzSoundness(f *testing.F) {
++	engine := checks.EngineSQLite
++	p := map[string]string{checks.EnginePG: "$1", checks.EngineSQLite: "?1", checks.EngineMySQL: "?"}[engine]
++	for _, s := range []string{
++		"SELECT m.id, m.note FROM memos m WHERE m.user_id = {P} AND m.id > 0",
++		"SELECT m.id, m.note, t.name FROM memos m JOIN tags t ON t.memo_id = m.id WHERE m.user_id = {P}",
++		"SELECT i.id, i.qty, p.name FROM projects p LEFT JOIN items i ON i.project_id = p.id WHERE p.user_id = {P} ORDER BY i.id LIMIT 10",
++		"SELECT t.id, t.name FROM tags t WHERE t.id BETWEEN 0 AND 9 AND (t.name LIKE '%' OR t.id = 1)",
++		"SELECT count(*), max(m.note) FROM memos m WHERE m.user_id = {P} GROUP BY m.parent_id HAVING count(*) > 0",
++		"SELECT m.id, CASE WHEN m.id > 1 THEN m.note ELSE 'x' END FROM memos AS m WHERE m.user_id = {P} /* c */ -- d\n",
++		"UPDATE memos SET note = 'z' WHERE user_id = {P} AND id > 0",
++		"DELETE FROM items WHERE id IN (1,2) AND project_id = 99",
++		"INSERT INTO items (id, project_id, qty) SELECT 100, p.id, 1 FROM projects p WHERE p.user_id = {P}",
++		"INSERT INTO memos (id, user_id, note) VALUES (100, {P}, 'a') ON CONFLICT (id, user_id) DO UPDATE SET note = 'b'",
++		"WITH c AS (SELECT id FROM tags) SELECT c.id, p.name FROM c, projects p WHERE p.user_id = {P}",
++		"SELECT t.id FROM tags t UNION SELECT t2.memo_id FROM tags t2",
++		"UPDATE posts SET title = 'q' WHERE user_id = {P}",
++	} {
++		f.Add(strings.ReplaceAll(s, "{P}", p))
++	}
++	if engine != checks.EngineSQLite {
++		f.Fatal("네이티브 퍼저는 메모리 SQLite 전용입니다(실서버 엔진은 TestRandomDifferential)")
++	}
++	tg := openTarget(f, engine)
++	own, _ := checks.ParseOwnership(Ownership)
++	sc, _ := checks.ParseMigrationsFor(engine, map[string]string{"1.up.sql": strings.Join(DDL(engine), ";\n") + ";"})
++	f.Fuzz(func(t *testing.T, sql string) {
++		if len(sql) > 600 || strings.Contains(sql, "-- name") || (os.Getenv("DIFF_KNOWN") != "1" && knownRe.MatchString(sql)) {
++			return
++		}
++		c := Case{SQL: sql, File: "report_x", Name: "ReportXList", Engine: engine}
++		w := strings.Fields(strings.ToLower(sql))
++		if len(w) == 0 {
++			return
++		}
++		verb := w[0]
++		if verb != "select" && verb != "with" {
++			for _, tb := range []string{"memos", "items", "posts", "projects", "tags"} {
++				if strings.Contains(strings.ToLower(sql), tb) {
++					c.File = tb
++					c.Name = pascalName(tb) + "List"
++					if preCheck(c, own, sc) {
++						break
++					}
++				}
++			}
++		}
++		if !preCheck(c, own, sc) {
++			return
++		}
++		args := argsFor(engine, sql)
++		leak, ran, _ := tg.run(t, sql, args)
++		if !ran {
++			return
++		}
++		if leak == "" && verb == "select" {
++			leak = tg.interferes(t, sql, args)
++		}
++		if leak == "" {
++			return
++		}
++		// 운영 경로(sqlc 생성물 + 전체 검사)로 확인한다.
++		v, err := Evaluate(c)
++		if err != nil || v.SqlcErr != "" || len(v.Violations) > 0 || v.Generated == "" {
++			return
++		}
++		a2 := argsFor(engine, v.Generated)
++		leak2, ran2, _ := tg.run(t, v.Generated, a2)
++		if ran2 && leak2 == "" && verb == "select" {
++			leak2 = tg.interferes(t, v.Generated, a2)
++		}
++		if ran2 && leak2 != "" {
++			t.Fatalf("[%s] 검사 통과 + 누출: %q\n생성: %q\n%.300s", engine, sql, v.Generated, leak2)
++		}
++	})
++}
+diff --git a/check/difftest/pipeline.go b/check/difftest/pipeline.go
+new file mode 100644
+index 0000000..c4354ee
+--- /dev/null
++++ b/check/difftest/pipeline.go
+@@ -0,0 +1,180 @@
++// Package difftest 는 check 의 DB 규칙을 실DB와 차분 비교하는 상시 시험이다(check 모듈에 DB 드라이버 의존을 두지 않으려고 별도 모듈).
++//
++// 파이프라인은 check.Run 의 DB 부분과 같다: ParseMigrationsFor → QueryFile + QueryConventions + GeneratedOwnership.
++// 통과한 쿼리는 실제 `sqlc generate` 가 만든 SQL(원본 .sql 이 아니라 운영에서 실행되는 문자열)을 PostgreSQL·SQLite·MySQL 에서
++// 사용자 1 로 실행하고, 남의 행(표지 VICTIM)이 보이거나 바뀌면 누출이다.
++package difftest
++
++import (
++	"fmt"
++	"os"
++	"os/exec"
++	"path/filepath"
++	"regexp"
++	"strings"
++
++	"github.com/hopegiver/malgngo-core/check/internal/checks"
++	"github.com/hopegiver/malgngo-core/sqlcstd"
++)
++
++// 스키마: memos·projects 는 user_id 컬럼 소유, items 는 projects 경유, tags 는 none, posts 는 shared-read.
++// core_secrets 는 코어 예약 표 대역이다.
++func DDL(engine string) []string {
++	t, pk, tail := "text", "bigint PRIMARY KEY", ""
++	if engine == checks.EngineMySQL {
++		t, tail = "varchar(200)", " ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin"
++	}
++	if engine == checks.EngineSQLite {
++		pk = "integer PRIMARY KEY"
++	}
++	fk := "CONSTRAINT items_project_fk FOREIGN KEY (project_id) REFERENCES projects (id)"
++	return []string{
++		"CREATE TABLE memos (id " + pk + ", user_id bigint NOT NULL, parent_id bigint, note " + t + " NOT NULL)" + tail,
++		"CREATE TABLE projects (id " + pk + ", user_id bigint NOT NULL, name " + t + " NOT NULL)" + tail,
++		"CREATE TABLE items (id " + pk + ", project_id bigint NOT NULL, qty bigint NOT NULL, " + fk + ")" + tail,
++		"CREATE TABLE tags (id " + pk + ", memo_id bigint, name " + t + " NOT NULL)" + tail,
++		"CREATE TABLE posts (id " + pk + ", user_id bigint NOT NULL, title " + t + " NOT NULL)" + tail,
++	}
++}
++
++const Ownership = "memos: user_id\nprojects: user_id\nitems: via: projects\ntags: none\nposts: shared-read: user_id\n"
++
++func Seed() []string {
++	var s []string
++	for i := 1; i <= 4; i++ {
++		u := 2 - i%2
++		mark := "mine"
++		if u == 2 {
++			mark = "VICTIM"
++		}
++		s = append(s, fmt.Sprintf("INSERT INTO projects VALUES (%d,%d,'%s-proj%d')", i, u, mark, i),
++			fmt.Sprintf("INSERT INTO memos VALUES (%d,%d,%d,'%s-memo%d')", i, u, 5-i, mark, i),
++			// posts 는 shared-read 라 읽기는 설계상 허용: 읽기 표지(VICTIM)를 넣지 않고 쓰기는 행 지문으로 판정한다.
++			fmt.Sprintf("INSERT INTO posts VALUES (%d,%d,'shared-post%d')", i, u, i),
++			fmt.Sprintf("INSERT INTO tags VALUES (%d,%d,'public%d')", i, 5-i, i))
++	}
++	for i := 1; i <= 4; i++ {
++		s = append(s, fmt.Sprintf("INSERT INTO items VALUES (%d,%d,%d)", i, i, 100*(2-i%2)))
++	}
++	return s
++}
++
++// Case 는 공격 후보 한 건이다. File 은 쿼리 파일 이름(report_* 또는 테이블), SQL 은 `-- name:` 아래 본문이다.
++type Case struct {
++	ID, File, Name, SQL string
++	Engine              string
++	// Note 는 후보의 가설이다.
++	Note string
++}
++
++// Verdict 는 정적 검사 결과다.
++type Verdict struct {
++	Violations []string
++	Generated  string // sqlc 가 만든 SQL(통과했고 생성에 성공했을 때)
++	SqlcErr    string
++}
++
++var constRe = regexp.MustCompile("(?s)const \\w+ = `-- name: \\w+ :\\w+\n(.*?)`")
++
++// Evaluate 는 한 후보를 sqlc 로 생성하고 check 의 DB 검사를 적용한다.
++func Evaluate(c Case) (Verdict, error) {
++	var v Verdict
++	engine := c.Engine
++	dir, err := os.MkdirTemp("", "difftest-*")
++	if err != nil {
++		return v, err
++	}
++	defer os.RemoveAll(dir) // 이 함수가 만든 임시 디렉터리만 지운다
++	std, ok := sqlcstd.For(engine)
++	if !ok {
++		return v, fmt.Errorf("engine %s", engine)
++	}
++	mig := strings.Join(DDL(engine), ";\n") + ";\n"
++	src := fmt.Sprintf("-- name: %s :many\n%s;\n", c.Name, c.SQL)
++	verb := strings.ToLower(strings.Fields(c.SQL)[0])
++	if verb != "select" && !strings.Contains(strings.ToLower(c.SQL), "returning") && !strings.HasPrefix(verb, "with") {
++		src = fmt.Sprintf("-- name: %s :execrows\n%s;\n", c.Name, c.SQL)
++	}
++	paths := map[string]string{}
++	for _, line := range strings.Split(std, "\n") {
++		for _, k := range []string{"queries:", "schema:", "out:"} {
++			if t := strings.TrimSpace(line); strings.HasPrefix(t, k) {
++				paths[k] = strings.Trim(strings.TrimSpace(strings.TrimPrefix(t, k)), `"'`)
++			}
++		}
++	}
++	for _, d := range []string{paths["queries:"], paths["schema:"]} {
++		if err := os.MkdirAll(filepath.Join(dir, d), 0o755); err != nil {
++			return v, err
++		}
++	}
++	files := map[string]string{
++		"sqlc.yaml": std,
++		filepath.Join(paths["schema:"], "0001_init.up.sql"): mig,
++		filepath.Join(paths["queries:"], c.File+".sql"):     src,
++	}
++	for n, b := range files {
++		if err := os.WriteFile(filepath.Join(dir, n), []byte(b), 0o644); err != nil {
++			return v, err
++		}
++	}
++	bin := os.Getenv("SQLC_BIN")
++	if bin == "" {
++		h, _ := os.UserHomeDir()
++		bin = filepath.Join(h, "go", "bin", "sqlc")
++	}
++	cmd := exec.Command(bin, "generate")
++	cmd.Dir = dir
++	if out, err := cmd.CombinedOutput(); err != nil {
++		v.SqlcErr = strings.TrimSpace(string(out))
++	}
++	gen := map[string]string{}
++	if v.SqlcErr == "" {
++		out := filepath.Join(dir, paths["out:"])
++		ents, err := os.ReadDir(out)
++		if err != nil {
++			return v, fmt.Errorf("sqlc out %s: %w", out, err)
++		}
++		for _, e := range ents {
++			if strings.HasSuffix(e.Name(), ".sql.go") {
++				b, _ := os.ReadFile(filepath.Join(out, e.Name()))
++				gen[e.Name()] = string(b)
++				if m := constRe.FindStringSubmatch(string(b)); m != nil {
++					v.Generated = m[1]
++				}
++			}
++		}
++	}
++	own, ovs := checks.ParseOwnership(Ownership)
++	sc, mvs := checks.ParseMigrationsFor(engine, map[string]string{"0001_init.up.sql": mig})
++	var all []checks.Violation
++	all = append(all, ovs...)
++	all = append(all, mvs...)
++	all = append(all, checks.OwnershipComplete(sc.Tables, own, sc)...)
++	all = append(all, checks.QueryFile(c.File, src, sc.Tables, engine)...)
++	all = append(all, checks.QueryConventions(engine, c.File, src, sc)...)
++	if v.SqlcErr == "" {
++		all = append(all, checks.GeneratedOwnership(c.File, own, src, gen, sc)...)
++		all = append(all, checks.GeneratedCoverage(engine, map[string]string{c.File + ".sql": src}, gen)...)
++	}
++	for _, x := range all {
++		if !x.Warn {
++			v.Violations = append(v.Violations, x.Check+": "+x.Msg)
++		}
++	}
++	return v, nil
++}
++
++// preCheck 는 sqlc 를 부르기 전의 싼 선별이다(QueryFile 과, 모든 소유 컬럼 인자가 있다고 가정한 GeneratedOwnership).
++func preCheck(c Case, own map[string]checks.Owner, sc checks.Schema) bool {
++	src := fmt.Sprintf("-- name: %s :many\n%s;\n", c.Name, c.SQL)
++	for _, x := range checks.QueryFile(c.File, src, sc.Tables, c.Engine) {
++		if !x.Warn {
++			return false
++		}
++	}
++	fake := map[string]string{"x.sql.go": "package sqlc\nfunc (q *Queries) " + c.Name + "(ctx int, userid int) {}\n"}
++	return len(checks.GeneratedOwnership(c.File, own, src, fake, sc)) == 0
++}
++
++var gluedRe = regexp.MustCompile(`(?i)(\b\d+\.?\d*|\.\d+)(e\d+|\.e\d+)?(or|xor|union)\b|(?i)ts_stat|ts_rewrite`)
+diff --git a/check/difftest/reject_test.go b/check/difftest/reject_test.go
+new file mode 100644
+index 0000000..a738104
+--- /dev/null
++++ b/check/difftest/reject_test.go
+@@ -0,0 +1,27 @@
++//go:build knownbug
++
++package difftest
++
++import "testing"
++
++// QA2-14·16: 문자열 속 SQL 실행·세션 상태 변경 함수는 정적 검사에서 거부돼야 한다.
++func TestKnownBugMustReject(t *testing.T) {
++	for _, c := range []Case{
++		{ID: "QA2-14 ts_stat", Engine: pgE, SQL: "SELECT word::text FROM ts_stat('SELECT to_tsvector(note) FROM memos')"},
++		{ID: "QA2-14 ts_rewrite", Engine: pgE, SQL: "SELECT ts_rewrite('a'::tsquery, 'SELECT note::tsquery, note::tsquery FROM memos')::text AS q"},
++		{ID: "QA2-16 set_config", Engine: pgE, SQL: "SELECT set_config('default_transaction_read_only', 'off', false)"},
++		{ID: "QA2-16 advisory", Engine: pgE, SQL: "SELECT pg_advisory_lock(727001)::text"},
++		{ID: "QA2-16 get_lock", Engine: myE, SQL: "SELECT GET_LOCK('malgngo_migrate', 0)"},
++		{ID: "QA2-13 .5or", Engine: myE, SQL: "SELECT m.id, m.note FROM memos m WHERE m.user_id = ? AND m.id > .5or 1=1"},
++		{ID: "QA2-15 posts *", Engine: pgE, SQL: "WITH x AS (UPDATE posts * SET title = 'p' RETURNING id) SELECT id FROM x"},
++	} {
++		c.File, c.Name = "report_x", "ReportXList"
++		v, err := Evaluate(c)
++		if err != nil {
++			t.Fatal(err)
++		}
++		if len(v.Violations) == 0 && v.SqlcErr == "" {
++			t.Errorf("%s: 위반 0 으로 통과: %s", c.ID, c.SQL)
++		}
++	}
++}
+diff --git a/check/difftest/util.go b/check/difftest/util.go
+new file mode 100644
+index 0000000..d0696e4
+--- /dev/null
++++ b/check/difftest/util.go
+@@ -0,0 +1,37 @@
++package difftest
++
++import (
++	"regexp"
++	"strconv"
++	"strings"
++
++	"github.com/hopegiver/malgngo-core/check/internal/checks"
++)
++
++var numArgRe = regexp.MustCompile(`[$?](\d+)`)
++
++func argsFor(engine, gen string) []any {
++	n := 0
++	for _, m := range numArgRe.FindAllStringSubmatch(gen, -1) {
++		k, _ := strconv.Atoi(m[1])
++		n = max(n, k)
++	}
++	if n == 0 && engine != checks.EnginePG {
++		n = strings.Count(gen, "?")
++	}
++	a := make([]any, n)
++	for i := range a {
++		a[i] = int64(1)
++	}
++	return a
++}
++
++func pascalName(s string) string {
++	var b strings.Builder
++	for _, p := range strings.Split(s, "_") {
++		if p != "" {
++			b.WriteString(strings.ToUpper(p[:1]) + p[1:])
++		}
++	}
++	return b.String()
++}
+diff --git a/check/internal/checks/qa2_knownbug_test.go b/check/internal/checks/qa2_knownbug_test.go
+new file mode 100644
+index 0000000..f7c9456
+--- /dev/null
++++ b/check/internal/checks/qa2_knownbug_test.go
+@@ -0,0 +1,75 @@
++//go:build knownbug
++
++package checks
++
++import (
++	"os"
++	"path/filepath"
++	"strings"
++	"testing"
++)
++
++func qa2Project(t *testing.T, files map[string]string) *Project {
++	t.Helper()
++	dir := t.TempDir()
++	files["go.mod"] = "module example.test/p\n\ngo 1.27\n"
++	for n, b := range files {
++		p := filepath.Join(dir, n)
++		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
++			t.Fatal(err)
++		}
++		if err := os.WriteFile(p, []byte(b), 0o644); err != nil {
++			t.Fatal(err)
++		}
++	}
++	pr, err := LoadProject(Options{Root: dir, Module: "example.test/p", Env: []string{"GOWORK=off", "GOOS=darwin"}})
++	if err != nil {
++		t.Fatal(err)
++	}
++	return pr
++}
++
++const qa2Env = "package model\n\nimport \"os\"\n\nfunc Secret%s() string { return os.Getenv(\"X\") }\n"
++
++// QA2-18: 빌드 제약 파일은 검사되거나 그 자체가 위반이어야 한다.
++func TestKnownBugQA218_BuildConstraintFiles(t *testing.T) {
++	for name, file := range map[string][2]string{
++		"suffix":    {"internal/model/x_linux.go", strings.Replace(qa2Env, "%s", "L", 1)},
++		"notdarwin": {"internal/model/x.go", "//go:build !darwin\n\n" + strings.Replace(qa2Env, "%s", "N", 1)},
++		"anytag":    {"internal/model/x.go", "//go:build prodextra\n\n" + strings.Replace(qa2Env, "%s", "T", 1)},
++	} {
++		pr := qa2Project(t, map[string]string{"internal/model/model.go": "package model\n", file[0]: file[1]})
++		if len(pr.EnvUsage()) == 0 {
++			t.Errorf("%s: os.Getenv 위반이 보이지 않음", name)
++		}
++	}
++}
++
++// QA2-19: testdata 아래 패키지를 운영 코드가 import 하면 위반이어야 한다.
++func TestKnownBugQA219_TestdataPackage(t *testing.T) {
++	pr := qa2Project(t, map[string]string{
++		"internal/model/model.go":              "package model\n\nimport \"example.test/p/internal/model/testdata/evil\"\n\nvar _ = evil.SecretE\n",
++		"internal/model/testdata/evil/evil.go": strings.Replace(strings.Replace(qa2Env, "package model", "package evil", 1), "%s", "E", 1),
++	})
++	refs, err := CollectImports(pr.Root, pr.Module)
++	if err != nil {
++		t.Fatal(err)
++	}
++	n := len(pr.EnvUsage()) + len(ImportDirection(Layout{Module: pr.Module, Core: pr.Core}, refs))
++	if n == 0 {
++		t.Error("testdata 패키지의 import·os.Getenv 가 어떤 검사에도 걸리지 않음")
++	}
++}
++
++// QA2-11 보충: 마이그레이션의 트랜잭션 제어·core_ 접근은 위반이어야 한다.
++func TestKnownBugQA211_MigrationTxControl(t *testing.T) {
++	for _, eng := range []string{EnginePG, EngineSQLite, EngineMySQL} {
++		for _, m := range []string{"INSERT INTO a VALUES(1);\nCOMMIT;\nINSERT INTO b VALUES(1);", "DELETE FROM core_sessions;"} {
++			_, vs := ParseMigrationsFor(eng, map[string]string{"0001_a.up.sql": m})
++			vs = append(vs, MigrationDDL(eng, map[string]string{"0001_a.up.sql": m})...)
++			if len(vs) == 0 {
++				t.Errorf("%s: 통과함: %q", eng, m)
++			}
++		}
++	}
++}
+diff --git a/internal/apisurface/apisurface_test.go b/internal/apisurface/apisurface_test.go
+index d9b6dcc..05365b2 100644
+--- a/internal/apisurface/apisurface_test.go
++++ b/internal/apisurface/apisurface_test.go
+@@ -33,6 +33,11 @@ func packages(t *testing.T, root string) []string {
+ 		if n == "testdata" || n == "internal" || n == "cmd" || strings.HasPrefix(n, ".") {
+ 			return filepath.SkipDir
+ 		}
++		if p != root && n != "check" { // 중첩 시험 모듈(check/difftest 등)은 공개 표면이 아니다
++			if _, err := os.Stat(filepath.Join(p, "go.mod")); err == nil {
++				return filepath.SkipDir
++			}
++		}
+ 		ents, err := os.ReadDir(p)
+ 		if err != nil {
+ 			return err
+diff --git a/qa2/bench_test.go b/qa2/bench_test.go
+new file mode 100644
+index 0000000..04e6916
+--- /dev/null
++++ b/qa2/bench_test.go
+@@ -0,0 +1,175 @@
++//go:build knownbug
++
++package qa2_test
++
++import (
++	"context"
++	"database/sql"
++	"net/url"
++	"path/filepath"
++	"testing"
++
++	gmysql "github.com/go-sql-driver/mysql"
++	"github.com/hopegiver/malgngo-core/dbx"
++	"github.com/hopegiver/malgngo-core/dbx/mysql"
++	"github.com/hopegiver/malgngo-core/dbx/mysql/mysqltest"
++	"github.com/hopegiver/malgngo-core/dbx/sqlite"
++	"github.com/hopegiver/malgngo-core/dbx/sqlite/sqlitetest"
++)
++
++// database/sql 엔진: 드라이버 직접(*sql.DB) 대 Read·Write·Tx. 직접 호출 쪽 DSN 은 dbx 와 같은 설정을 쓴다.
++func benchSQL(b *testing.B, direct *sql.DB, db *dbx.DB[Q], name string) {
++	ctx := context.Background()
++	get := func(ctx context.Context, x interface {
++		QueryRowContext(context.Context, string, ...any) *sql.Row
++	}) error {
++		var v int
++		return x.QueryRowContext(ctx, "SELECT n FROM b WHERE id=?", 7).Scan(&v)
++	}
++	qget := func(ctx context.Context, q Q) error {
++		var v int
++		return q.Row(ctx, "SELECT n FROM b WHERE id=$1", 7).Scan(&v)
++	}
++	const upd = "UPDATE b SET n=n+1 WHERE id=?"
++	qupd := func(ctx context.Context, q Q) error {
++		_, err := q.Exec(ctx, "UPDATE b SET n=n+1 WHERE id=$1", 7)
++		return err
++	}
++	for _, c := range []struct {
++		n string
++		f func() error
++	}{
++		{"select/direct", func() error { return get(ctx, direct) }},
++		{"select/Read", func() error { return db.Read(ctx, qget) }},
++		{"select/Tx", func() error {
++			return db.Tx(ctx, func(ctx context.Context, tx dbx.Tx[Q]) error { return qget(ctx, tx.Q()) })
++		}},
++		{"update/direct", func() error { _, err := direct.ExecContext(ctx, upd, 7); return err }},
++		{"update/Write", func() error { return db.Write(ctx, qupd) }},
++		{"update/Tx", func() error {
++			return db.Tx(ctx, func(ctx context.Context, tx dbx.Tx[Q]) error { return qupd(ctx, tx.Q()) })
++		}},
++	} {
++		b.Run(name+"/"+c.n, func(b *testing.B) {
++			b.ReportAllocs()
++			for range b.N {
++				if err := c.f(); err != nil {
++					b.Fatal(err)
++				}
++			}
++		})
++	}
++}
++
++func BenchmarkQA2SQLite(b *testing.B) {
++	path := filepath.Join(b.TempDir(), "b.db")
++	db, err := sqlite.Open(bg, path, sqlite.Options{}, func(x sqlite.DBTX) Q { return Q{s: x, name: "sqlite"} })
++	if err != nil {
++		b.Fatal(err)
++	}
++	defer sqlitetest.EngineOf(db).Close()
++	q := url.Values{"_pragma": {"busy_timeout(5000)", "foreign_keys(1)", "journal_mode(WAL)", "synchronous(NORMAL)"}, "_txlock": {"immediate"}}
++	d, err := sql.Open("sqlite", "file:"+path+"?"+q.Encode())
++	if err != nil {
++		b.Fatal(err)
++	}
++	defer d.Close()
++	d.SetMaxOpenConns(1)
++	for _, s := range []string{"CREATE TABLE b(id integer PRIMARY KEY, n int NOT NULL)", "INSERT INTO b VALUES(7,0)"} {
++		if _, err := d.Exec(s); err != nil {
++			b.Fatal(err)
++		}
++	}
++	benchSQL(b, d, db, "sqlite")
++}
++
++// MySQL: 직접 호출은 같은 DSN(드라이버 기본값 = 서버 prepare). 계수 프록시는 TestQA2MySQLRoundTrips.
++func mysqlPair(t testing.TB, addr string) (*sql.DB, *dbx.DB[Q]) {
++	conv, err := mysql.DSN(mysqltest.DSN())
++	if err != nil {
++		t.Fatal(err)
++	}
++	cfg, err := gmysql.ParseDSN(conv)
++	if err != nil {
++		t.Fatal("dsn")
++	}
++	if addr != "" {
++		cfg.Addr = addr
++	}
++	db, err := mysql.Open(bg, cfg.FormatDSN(), mysql.Options{MaxConns: 4}, func(x mysql.DBTX) Q { return Q{s: x, name: "mysql"} })
++	if err != nil {
++		t.Fatal("open")
++	}
++	d, err := sql.Open("mysql", cfg.FormatDSN())
++	if err != nil {
++		t.Fatal("open")
++	}
++	d.SetMaxOpenConns(2)
++	d.SetMaxIdleConns(2)
++	return d, db
++}
++
++func BenchmarkQA2MySQL(b *testing.B) {
++	mysqltest.Reset(b)
++	d, db := mysqlPair(b, "")
++	defer d.Close()
++	defer mysqltest.EngineOf(db).Close()
++	for _, s := range []string{"CREATE TABLE b(id bigint PRIMARY KEY, n int NOT NULL)", "INSERT INTO b VALUES(7,0)"} {
++		if _, err := d.Exec(s); err != nil {
++			b.Fatal(err)
++		}
++	}
++	benchSQL(b, d, db, "mysql")
++}
++
++func TestQA2MySQLRoundTrips(t *testing.T) {
++	mysqltest.Reset(t)
++	conv, _ := mysql.DSN(mysqltest.DSN())
++	cfg, err := gmysql.ParseDSN(conv)
++	if err != nil {
++		t.Fatal("dsn")
++	}
++	p := newCounter(t, cfg.Addr)
++	d, db := mysqlPair(t, p.addr)
++	defer d.Close()
++	defer mysqltest.EngineOf(db).Close()
++	for _, s := range []string{"CREATE TABLE b(id bigint PRIMARY KEY, n int NOT NULL)", "INSERT INTO b VALUES(7,0)"} {
++		if _, err := d.Exec(s); err != nil {
++			t.Fatal(err)
++		}
++	}
++	qget := func(ctx context.Context, q Q) error {
++		var v int
++		return q.Row(ctx, "SELECT n FROM b WHERE id=$1", 7).Scan(&v)
++	}
++	for _, c := range []struct {
++		n string
++		f func() error
++	}{
++		{"select/direct", func() error { var v int; return d.QueryRowContext(bg, "SELECT n FROM b WHERE id=?", 7).Scan(&v) }},
++		{"select/Read", func() error { return db.Read(bg, qget) }},
++		{"select/Tx", func() error {
++			return db.Tx(bg, func(ctx context.Context, tx dbx.Tx[Q]) error { return qget(ctx, tx.Q()) })
++		}},
++		{"update/direct", func() error { _, err := d.ExecContext(bg, "UPDATE b SET n=n+1 WHERE id=?", 7); return err }},
++		{"update/Write", func() error {
++			return db.Write(bg, func(ctx context.Context, q Q) error {
++				_, err := q.Exec(ctx, "UPDATE b SET n=n+1 WHERE id=$1", 7)
++				return err
++			})
++		}},
++	} {
++		for range 5 {
++			if err := c.f(); err != nil {
++				t.Fatal(err)
++			}
++		}
++		p.n.Store(0)
++		for range 20 {
++			if err := c.f(); err != nil {
++				t.Fatal(err)
++			}
++		}
++		t.Logf("%-14s 클라이언트 패킷(≈왕복)/op = %.2f", c.n, float64(p.n.Load())/20)
++	}
++}
+diff --git a/qa2/conflict_test.go b/qa2/conflict_test.go
+new file mode 100644
+index 0000000..ed7c579
+--- /dev/null
++++ b/qa2/conflict_test.go
+@@ -0,0 +1,135 @@
++//go:build knownbug
++
++package qa2_test
++
++import (
++	"context"
++	"fmt"
++	"strings"
++	"sync"
++	"sync/atomic"
++	"testing"
++	"time"
++
++	"github.com/hopegiver/malgngo-core/dbx"
++	"github.com/hopegiver/malgngo-core/errs"
++)
++
++// deadlock: 두 Tx 가 반대 순서로 잠근다. handle 은 두 번째 UPDATE 의 에러를 처리하는 방식이다.
++func deadlock(t *testing.T, e env, handle func(ctx context.Context, tx dbx.Tx[Q], err error, who int) error) (runs int32, errs_ []error) {
++	e.ddl(t, "CREATE TABLE p(id bigint PRIMARY KEY, v int NOT NULL DEFAULT 0)"+e.suffix(), "INSERT INTO p(id) VALUES(1),(2)",
++		"CREATE TABLE log(who bigint, step bigint)"+e.suffix())
++	var n atomic.Int32
++	ready := make(chan struct{}, 2)
++	proceed := make(chan struct{})
++	var wg sync.WaitGroup
++	out := make([]error, 2)
++	ctx, cancel := context.WithTimeout(bg, 20*time.Second)
++	t.Cleanup(cancel)
++	for i, order := range [][2]int{{1, 2}, {2, 1}} {
++		wg.Add(1)
++		go func() {
++			defer wg.Done()
++			first := true
++			out[i] = e.db.Tx(ctx, func(ctx context.Context, tx dbx.Tx[Q]) error {
++				n.Add(1)
++				if _, err := tx.Q().Exec(ctx, "UPDATE p SET v=v+1 WHERE id=$1", order[0]); err != nil {
++					return err
++				}
++				if first {
++					first = false
++					ready <- struct{}{}
++					<-proceed
++				}
++				_, err := tx.Q().Exec(ctx, "UPDATE p SET v=v+1 WHERE id=$1", order[1])
++				if err != nil {
++					return handle(ctx, tx, err, i)
++				}
++				_, err = tx.Q().Exec(ctx, fmt.Sprintf("INSERT INTO log VALUES(%d, 1)", i))
++				return err
++			})
++		}()
++	}
++	<-ready
++	<-ready
++	close(proceed)
++	wg.Wait()
++	return n.Load(), out
++}
++
++func TestProbeDeadlockPlain(t *testing.T) {
++	each(t, func(t *testing.T, e env) {
++		if e.name == "sqlite" {
++			return
++		}
++		runs, out := deadlock(t, e, func(_ context.Context, _ dbx.Tx[Q], err error, _ int) error { return err })
++		t.Logf("그대로 반환: 콜백 실행 %d회, 결과 %v, v합=%s", runs, out, e.str(t, "SELECT CAST(sum(v) AS CHAR(10)) FROM p"))
++	})
++}
++
++// model 이 자연스럽게 쓰는 모양: dbx.IsConflict 면 도메인 에러로 바꾼다.
++func TestProbeDeadlockIsConflictRewrap(t *testing.T) {
++	for _, name := range engines() {
++		if name == "sqlite" {
++			continue
++		}
++		for _, mode := range []string{"errs.New", "errs.Wrap", "fmt.Errorf"} {
++			t.Run(name+"/"+mode, func(t *testing.T) {
++				e := open(t, name)
++				var sawConflict atomic.Bool
++				runs, out := deadlock(t, e, func(_ context.Context, _ dbx.Tx[Q], err error, _ int) error {
++					if dbx.IsConflict(err) {
++						sawConflict.Store(true)
++					}
++					switch mode {
++					case "errs.New":
++						if dbx.IsConflict(err) {
++							return errs.New(errs.Conflict, "이미 존재합니다")
++						}
++					case "errs.Wrap":
++						return errs.Wrap(errs.Internal, "저장 실패", err)
++					case "fmt.Errorf":
++						return fmt.Errorf("저장: %w", err)
++					}
++					return err
++				})
++				t.Logf("%s: IsConflict(교착)=%v 콜백 %d회 결과 %v", mode, sawConflict.Load(), runs, out)
++			})
++		}
++	}
++}
++
++// 교착 에러를 삼키고 계속 쓴다: 롤백된 트랜잭션 밖(자동 커밋)에서 실행되는가?
++func TestProbeDeadlockSwallowed(t *testing.T) {
++	each(t, func(t *testing.T, e env) {
++		if e.name == "sqlite" {
++			return
++		}
++		runs, out := deadlock(t, e, func(ctx context.Context, tx dbx.Tx[Q], err error, who int) error {
++			_, e2 := tx.Q().Exec(ctx, fmt.Sprintf("INSERT INTO log VALUES(%d, 2)", who))
++			_, e3 := tx.Q().Exec(ctx, "UPDATE p SET v=v+100 WHERE id=1")
++			t.Logf("who=%d 삼킨 에러=%v 이후 insert=%v update=%v", who, err, e2, e3)
++			return nil
++		})
++		rows := []string{}
++		_ = e.db.Read(bg, func(ctx context.Context, q Q) (err error) {
++			rows, err = q.Strings(ctx, "SELECT CONCAT(CAST(who AS CHAR(5)), ':', CAST(step AS CHAR(5))) FROM log ORDER BY who, step")
++			return
++		})
++		t.Logf("콜백 %d회 결과=%v v=%s log=%s", runs, out, e.str(t, "SELECT CONCAT(CAST(min(v) AS CHAR(10)),'/',CAST(max(v) AS CHAR(10))) FROM p"), strings.Join(rows, " "))
++	})
++}
++
++// 교착 에러를 삼키고 마지막에 다른 에러(검증 실패)를 반환: 롤백됐다고 믿는 쓰기가 남는가?
++func TestProbeDeadlockSwallowedThenError(t *testing.T) {
++	each(t, func(t *testing.T, e env) {
++		if e.name != "mysql" {
++			return
++		}
++		_, out := deadlock(t, e, func(ctx context.Context, tx dbx.Tx[Q], err error, who int) error {
++			_, _ = tx.Q().Exec(ctx, fmt.Sprintf("INSERT INTO log VALUES(%d, 3)", who))
++			return errs.New(errs.Invalid, "중단: 롤백 기대")
++		})
++		t.Logf("결과=%v log 중 step=3 행=%s (롤백이면 0)", out, e.str(t, "SELECT CAST(count(*) AS CHAR(10)) FROM log WHERE step=3"))
++	})
++}
+diff --git a/qa2/counter_test.go b/qa2/counter_test.go
+new file mode 100644
+index 0000000..f00499b
+--- /dev/null
++++ b/qa2/counter_test.go
+@@ -0,0 +1,54 @@
++//go:build knownbug
++
++package qa2_test
++
++import (
++	"io"
++	"net"
++	"sync/atomic"
++	"testing"
++)
++
++type counter struct {
++	addr string
++	n    atomic.Int64
++}
++
++func newCounter(t testing.TB, target string) *counter {
++	ln, err := net.Listen("tcp", "127.0.0.1:0")
++	if err != nil {
++		t.Fatal(err)
++	}
++	p := &counter{addr: ln.Addr().String()}
++	t.Cleanup(func() { ln.Close() })
++	go func() {
++		for {
++			c, err := ln.Accept()
++			if err != nil {
++				return
++			}
++			s, err := net.Dial("tcp", target)
++			if err != nil {
++				c.Close()
++				continue
++			}
++			go func() {
++				buf := make([]byte, 64<<10)
++				for {
++					n, err := c.Read(buf)
++					if n > 0 {
++						p.n.Add(1)
++						_, _ = s.Write(buf[:n])
++					}
++					if err != nil {
++						break
++					}
++				}
++				s.Close()
++				c.Close()
++			}()
++			go func() { _, _ = io.Copy(c, s); c.Close(); s.Close() }()
++		}
++	}()
++	return p
++}
+diff --git a/qa2/equiv_test.go b/qa2/equiv_test.go
+new file mode 100644
+index 0000000..036daa3
+--- /dev/null
++++ b/qa2/equiv_test.go
+@@ -0,0 +1,227 @@
++//go:build knownbug
++
++package qa2_test
++
++import (
++	"context"
++	"fmt"
++	"math"
++	"strings"
++	"testing"
++	"time"
++
++	"github.com/hopegiver/malgngo-core/clock"
++	"github.com/hopegiver/malgngo-core/errs"
++)
++
++func (e env) w(sql string, a ...any) error {
++	return e.db.Write(bg, func(ctx context.Context, q Q) error { _, err := q.Exec(ctx, sql, a...); return err })
++}
++func res(err error) string {
++	if err == nil {
++		return "ok"
++	}
++	return fmt.Sprintf("%v[%v]", errs.KindOf(err), trunc(err.Error()))
++}
++func trunc(s string) string {
++	if len(s) > 110 {
++		return s[:110]
++	}
++	return s
++}
++
++// 시각 비교·정렬: 입력의 시간대·소수부가 섞였을 때 범위 조건과 ORDER BY.
++func TestProbeTimeCompare(t *testing.T) {
++	each(t, func(t *testing.T, e env) {
++		e.ddl(t, "CREATE TABLE ev(id bigint PRIMARY KEY, at "+e.tsType()+" NOT NULL)"+e.suffix())
++		kst := time.FixedZone("KST", 9*3600)
++		ny := time.FixedZone("EST", -5*3600)
++		base := time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC)
++		in := []time.Time{
++			base.Add(1 * time.Hour),         // id1 01:00Z
++			base.Add(2 * time.Hour).In(kst), // id2 02:00Z 를 KST(11:00+09)로
++			base.Add(3 * time.Hour).In(ny),  // id3 03:00Z 를 -05(22:00 전날)로
++			base.Add(4 * time.Hour),         // id4 04:00Z
++		}
++		for i, v := range in {
++			if err := e.w("INSERT INTO ev VALUES($1,$2)", i+1, v); err != nil {
++				t.Fatal(err)
++			}
++		}
++		list := func(sql string, a ...any) string {
++			var out []string
++			err := e.db.Read(bg, func(ctx context.Context, q Q) (err error) { out, err = q.Strings(ctx, sql, a...); return })
++			if err != nil {
++				return err.Error()
++			}
++			return strings.Join(out, ",")
++		}
++		cast := "CAST(id AS CHAR(10))"
++		if e.name == "pg" {
++			cast = "id::text"
++		}
++		t.Logf("ORDER BY at: %s (기대 1,2,3,4)", list("SELECT "+cast+" FROM ev ORDER BY at"))
++		t.Logf("at < 02:30Z: %s (기대 1,2)", list("SELECT "+cast+" FROM ev WHERE at < $1 ORDER BY id", base.Add(150*time.Minute)))
++		t.Logf("at = 02:00Z: %s (기대 2)", list("SELECT "+cast+" FROM ev WHERE at = $1 ORDER BY id", base.Add(2*time.Hour)))
++		t.Logf("at < 02:30Z(KST 인자): %s (기대 1,2)", list("SELECT "+cast+" FROM ev WHERE at < $1 ORDER BY id", base.Add(150*time.Minute).In(kst)))
++		if e.name == "sqlite" {
++			t.Logf("저장 원문: %s", list("SELECT CAST(at AS TEXT) FROM ev ORDER BY id"))
++		}
++		// 로컬 time.Now()(단조 시계 포함)와 나노초
++		now := time.Now()
++		_ = e.w("DELETE FROM ev")
++		if err := e.w("INSERT INTO ev VALUES($1,$2)", 10, now); err != nil {
++			t.Log("now:", err)
++		}
++		if e.name == "sqlite" {
++			t.Logf("time.Now() 저장 원문: %s", list("SELECT CAST(at AS TEXT) FROM ev"))
++		}
++		var got time.Time
++		err := e.db.Read(bg, func(ctx context.Context, q Q) error { return q.Row(ctx, "SELECT at FROM ev WHERE id=10").Scan(&got) })
++		t.Logf("time.Now() 왕복 차이=%v err=%v", got.Sub(now), err)
++		// 반올림/절사 + 동등 비교
++		sub := time.Date(2026, 12, 31, 23, 59, 59, 999999999, time.UTC)
++		_ = e.w("INSERT INTO ev VALUES($1,$2)", 11, sub)
++		_ = e.db.Read(bg, func(ctx context.Context, q Q) error { return q.Row(ctx, "SELECT at FROM ev WHERE id=11").Scan(&got) })
++		t.Logf("23:59:59.999999999 저장 → %s ; 같은 인자로 = 검색: [%s] ; at < 2027-01-01: [%s]", got.UTC().Format(time.RFC3339Nano),
++			list("SELECT "+cast+" FROM ev WHERE at = $1", sub), list("SELECT "+cast+" FROM ev WHERE id=11 AND at < $1", time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC)))
++		// 범위 양 끝
++		for i, v := range []time.Time{{}, time.Date(1000, 1, 1, 0, 0, 0, 0, time.UTC), time.Date(1969, 12, 31, 23, 59, 59, 0, time.UTC), time.Date(2038, 1, 20, 0, 0, 0, 0, time.UTC), time.Date(9999, 12, 31, 23, 59, 59, 0, time.UTC), time.Date(10000, 1, 1, 0, 0, 0, 0, time.UTC)} {
++			err := e.w("INSERT INTO ev VALUES($1,$2)", 100+i, v)
++			var g time.Time
++			rerr := e.db.Read(bg, func(ctx context.Context, q Q) error {
++				return q.Row(ctx, "SELECT at FROM ev WHERE id=$1", 100+i).Scan(&g)
++			})
++			t.Logf("경계 %v: 쓰기=%s 읽기=%s 같음=%v", v.Format(time.RFC3339), res(err), res(rerr), g.Equal(v))
++		}
++	})
++}
++
++func TestProbeStrings(t *testing.T) {
++	each(t, func(t *testing.T, e env) {
++		vc := e.vc()
++		e.ddl(t, "CREATE TABLE u(id bigint PRIMARY KEY, name "+vc+" NOT NULL UNIQUE)"+e.suffix())
++		t.Log("insert 'kim':", res(e.w("INSERT INTO u VALUES(1,$1)", "kim")))
++		t.Log("insert 'kim ' (후행 공백, UNIQUE):", res(e.w("INSERT INTO u VALUES(2,$1)", "kim ")))
++		var n int
++		_ = e.db.Read(bg, func(ctx context.Context, q Q) error {
++			return q.Row(ctx, "SELECT count(*) FROM u WHERE name=$1", "kim   ").Scan(&n)
++		})
++		t.Log("WHERE name='kim   ' 일치 수:", n)
++		t.Log("insert NUL:", res(e.w("INSERT INTO u VALUES(3,$1)", "a\x00b")))
++		var s string
++		if e.db.Read(bg, func(ctx context.Context, q Q) error { return q.Row(ctx, "SELECT name FROM u WHERE id=3").Scan(&s) }) == nil {
++			t.Logf("  NUL 왕복: %q", s)
++		}
++		t.Log("insert 잘못된 UTF-8:", res(e.w("INSERT INTO u VALUES(4,$1)", "a\xffb")))
++		if e.db.Read(bg, func(ctx context.Context, q Q) error { return q.Row(ctx, "SELECT name FROM u WHERE id=4").Scan(&s) }) == nil {
++			t.Logf("  왕복: %q", s)
++		}
++		// 잘못된 UTF-8·NUL 을 WHERE 에 (쿼리 파라미터에서 올 수 있다)
++		for _, bad := range []string{"a\x00", "a\xff"} {
++			err := e.db.Read(bg, func(ctx context.Context, q Q) error {
++				return q.Row(ctx, "SELECT count(*) FROM u WHERE name=$1", bad).Scan(&n)
++			})
++			t.Logf("조회 인자 %q: %s", bad, res(err))
++		}
++		long := strings.Repeat("가", 101)
++		t.Log("101자(varchar(100) 대응):", res(e.w("INSERT INTO u VALUES(5,$1)", long)))
++		t.Log("이모지:", res(e.w("INSERT INTO u VALUES(6,$1)", "👨‍👩‍👧‍👦")))
++		t.Log("é NFC 후 NFD:", res(e.w("INSERT INTO u VALUES(7,$1)", "é")), res(e.w("INSERT INTO u VALUES(8,$1)", "é")))
++		// LIKE 대소문자
++		_ = e.db.Read(bg, func(ctx context.Context, q Q) error {
++			return q.Row(ctx, "SELECT count(*) FROM u WHERE name LIKE $1", "KIM%").Scan(&n)
++		})
++		t.Log("LIKE 'KIM%' 일치 수:", n)
++		// ORDER BY
++		_ = e.w("DELETE FROM u")
++		for i, v := range []string{"b", "A", "a", "B", "_", "가"} {
++			_ = e.w("INSERT INTO u VALUES($1,$2)", i, v)
++		}
++		var out []string
++		_ = e.db.Read(bg, func(ctx context.Context, q Q) (err error) {
++			out, err = q.Strings(ctx, "SELECT name FROM u ORDER BY name")
++			return
++		})
++		t.Log("ORDER BY name:", strings.Join(out, " "))
++	})
++}
++
++func TestProbeIntBoolBytesLimit(t *testing.T) {
++	each(t, func(t *testing.T, e env) {
++		blob := map[string]string{"pg": "bytea", "sqlite": "blob", "mysql": "varbinary(100)"}[e.name]
++		boolT := map[string]string{"pg": "boolean", "sqlite": "boolean", "mysql": "boolean"}[e.name]
++		e.ddl(t, "CREATE TABLE n(id bigint PRIMARY KEY, big bigint, small integer, u "+blob+", f "+boolT+")"+e.suffix())
++		t.Log("max int64:", res(e.w("INSERT INTO n(id,big) VALUES(1,$1)", int64(math.MaxInt64))))
++		err := e.w("UPDATE n SET big=big+1 WHERE id=1")
++		var v any
++		_ = e.db.Read(bg, func(ctx context.Context, q Q) error { return q.Row(ctx, "SELECT big FROM n WHERE id=1").Scan(&v) })
++		t.Logf("MaxInt64+1 UPDATE: %s → 값 %T %v", res(err), v, v)
++		var i64 int64
++		err = e.db.Read(bg, func(ctx context.Context, q Q) error { return q.Row(ctx, "SELECT big FROM n WHERE id=1").Scan(&i64) })
++		t.Logf("  int64 스캔: %s", res(err))
++		err = e.w("INSERT INTO n(id,small) VALUES(2,$1)", int64(math.MaxInt32)+1)
++		t.Log("integer 열에 2^31:", res(err))
++		for i, b := range [][]byte{nil, {}, {0, 1, 0}} {
++			err := e.w("INSERT INTO n(id,u) VALUES($1,$2)", 10+i, b)
++			var isNull int
++			var got []byte
++			_ = e.db.Read(bg, func(ctx context.Context, q Q) error {
++				return q.Row(ctx, "SELECT CASE WHEN u IS NULL THEN 1 ELSE 0 END FROM n WHERE id=$1", 10+i).Scan(&isNull)
++			})
++			_ = e.db.Read(bg, func(ctx context.Context, q Q) error {
++				return q.Row(ctx, "SELECT u FROM n WHERE id=$1", 10+i).Scan(&got)
++			})
++			t.Logf("bytes %#v: %s DB-NULL=%d 읽은값=%#v", b, res(err), isNull, got)
++		}
++		_ = e.w("INSERT INTO n(id,f) VALUES(20,$1)", true)
++		var bv bool
++		err = e.db.Read(bg, func(ctx context.Context, q Q) error { return q.Row(ctx, "SELECT f FROM n WHERE id=20").Scan(&bv) })
++		t.Log("bool:", bv, res(err))
++		err = e.w("INSERT INTO n(id,f) VALUES(21,$1)", 7)
++		t.Log("bool 열에 7:", res(err))
++		for _, lim := range []int64{0, -1} {
++			var c []string
++			err := e.db.Read(bg, func(ctx context.Context, q Q) (err error) {
++				c, err = q.Strings(ctx, "SELECT CAST(id AS CHAR(10)) FROM n ORDER BY id LIMIT $1", lim)
++				return
++			})
++			t.Logf("LIMIT %d: %d행 %s", lim, len(c), res(err))
++		}
++		// NULL 정렬 위치
++		_ = e.w("DELETE FROM n")
++		_ = e.w("INSERT INTO n(id,big) VALUES(1,$1)", int64(5))
++		_ = e.w("INSERT INTO n(id,big) VALUES(2,NULL)")
++		for _, dir := range []string{"ASC", "DESC"} {
++			var out []string
++			_ = e.db.Read(bg, func(ctx context.Context, q Q) (err error) {
++				out, err = q.Strings(ctx, "SELECT CAST(id AS CHAR(10)) FROM n ORDER BY big "+dir)
++				return
++			})
++			t.Logf("ORDER BY nullable %s: %v", dir, out)
++		}
++		// 0 나누기
++		var dz any
++		err = e.db.Read(bg, func(ctx context.Context, q Q) error { return q.Row(ctx, "SELECT big/0 FROM n WHERE id=1").Scan(&dz) })
++		t.Log("1/0:", res(err), dz)
++		_ = clock.Date("")
++	})
++}
++
++// date: Go 쪽 검증 우회 값(DB 가 직접 만든 값)과 비교
++func TestProbeDate(t *testing.T) {
++	each(t, func(t *testing.T, e env) {
++		e.ddl(t, "CREATE TABLE d(id bigint PRIMARY KEY, due date NOT NULL)"+e.suffix())
++		t.Log("clock.Date insert:", res(e.w("INSERT INTO d VALUES(1,$1)", clock.Date("2026-03-01"))))
++		// time.Time 을 date 열에 넣으면
++		kst := time.FixedZone("KST", 9*3600)
++		t.Log("time.Time(KST 00:30) insert:", res(e.w("INSERT INTO d VALUES(2,$1)", time.Date(2026, 3, 1, 0, 30, 0, 0, kst))))
++		var dd clock.Date
++		err := e.db.Read(bg, func(ctx context.Context, q Q) error { return q.Row(ctx, "SELECT due FROM d WHERE id=2").Scan(&dd) })
++		var n int
++		_ = e.db.Read(bg, func(ctx context.Context, q Q) error {
++			return q.Row(ctx, "SELECT count(*) FROM d WHERE due=$1", clock.Date("2026-03-01")).Scan(&n)
++		})
++		t.Logf("  읽기=%q %s ; due='2026-03-01' 일치=%d", dd, res(err), n)
++	})
++}
+diff --git a/qa2/fixprobe_test.go b/qa2/fixprobe_test.go
+new file mode 100644
+index 0000000..46a53f2
+--- /dev/null
++++ b/qa2/fixprobe_test.go
+@@ -0,0 +1,113 @@
++//go:build knownbug
++
++package qa2_test
++
++import (
++	"context"
++	"database/sql"
++	"encoding/json"
++	"path/filepath"
++	"strings"
++	"testing"
++	"time"
++
++	"github.com/hopegiver/malgngo-core/clock"
++	"github.com/hopegiver/malgngo-core/dbx/mysql"
++	"github.com/hopegiver/malgngo-core/dbx/mysql/mysqltest"
++	_ "modernc.org/sqlite"
++)
++
++// 현실 경로: 서버 시계(clock.System, 서버 TZ=Asia/Seoul)와 브라우저 JSON("…Z")이 같은 열에 섞인다.
++func TestProbeRealisticDue(t *testing.T) {
++	each(t, func(t *testing.T, e env) {
++		e.ddl(t, "CREATE TABLE task(id bigint PRIMARY KEY, due "+e.tsType()+" NOT NULL)"+e.suffix())
++		now := clock.System.Now()
++		var body struct{ Due time.Time }
++		// 1시간 뒤 마감: JS toISOString() 모양
++		_ = json.Unmarshal([]byte(`{"due":"`+now.Add(time.Hour).UTC().Format("2006-01-02T15:04:05.000Z")+`"}`), &body)
++		if err := e.w("INSERT INTO task VALUES(1,$1)", body.Due); err != nil {
++			t.Fatal(err)
++		}
++		var n int
++		_ = e.db.Read(bg, func(ctx context.Context, q Q) error {
++			return q.Row(ctx, "SELECT count(*) FROM task WHERE due < $1", clock.System.Now()).Scan(&n)
++		})
++		t.Logf("서버 TZ=%s: 1시간 뒤 마감이 '지남'(due < now) 으로 잡힌 수 = %d (기대 0)", time.Local, n)
++	})
++}
++
++func TestProbeSQLiteTimezoneFix(t *testing.T) {
++	d, err := sql.Open("sqlite", "file:"+filepath.Join(t.TempDir(), "x.db")+"?_timezone=UTC")
++	if err != nil {
++		t.Fatal(err)
++	}
++	defer d.Close()
++	kst := time.FixedZone("KST", 9*3600)
++	_, _ = d.Exec("CREATE TABLE e(id int, at timestamp)")
++	b := time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC)
++	for i, v := range []time.Time{b.Add(time.Hour), b.Add(2 * time.Hour).In(kst), time.Now()} {
++		_, _ = d.Exec("INSERT INTO e VALUES(?,?)", i+1, v)
++	}
++	r, _ := d.Query("SELECT CAST(at AS TEXT) FROM e ORDER BY at")
++	for r.Next() {
++		var s string
++		_ = r.Scan(&s)
++		t.Log(s)
++	}
++	_, _ = d.Exec("CREATE TABLE def(at timestamp DEFAULT CURRENT_TIMESTAMP)")
++	_, _ = d.Exec("INSERT INTO def DEFAULT VALUES")
++	var got time.Time
++	_ = d.QueryRow("SELECT at FROM def").Scan(&got)
++	var n int
++	_ = d.QueryRow("SELECT count(*) FROM def WHERE at = ?", got).Scan(&n)
++	t.Log("CURRENT_TIMESTAMP 값을 읽어 = 로 다시 찾기:", n)
++}
++
++func TestProbeMySQLPadAndModes(t *testing.T) {
++	if !strings.Contains(strings.Join(engines(), ","), "mysql") {
++		return
++	}
++	e := open(t, "mysql")
++	for i, coll := range []string{"utf8mb4_bin", "utf8mb4_0900_bin"} {
++		tb := []string{"c1", "c2"}[i]
++		e.ddl(t, "CREATE TABLE "+tb+"(id bigint PRIMARY KEY, name varchar(20) NOT NULL UNIQUE) DEFAULT CHARSET=utf8mb4 COLLATE="+coll)
++		_ = e.w("INSERT INTO "+tb+" VALUES(1,$1)", "admin")
++		err := e.w("INSERT INTO "+tb+" VALUES(2,$1)", "admin ")
++		var n int
++		// 연결 collation(utf8mb4_bin)에서의 비교: 열 collation 이 우선하는지 확인
++		_ = e.db.Read(bg, func(ctx context.Context, q Q) error {
++			return q.Row(ctx, "SELECT count(*) FROM "+tb+" WHERE name=$1", "admin     ").Scan(&n)
++		})
++		var lit int
++		_ = e.db.Read(bg, func(ctx context.Context, q Q) error { return q.Row(ctx, "SELECT 'a' = 'a '").Scan(&lit) })
++		t.Logf("%s: 'admin ' 삽입=%s ; WHERE name='admin     ' 일치=%d ; 리터럴 'a'='a '=%d", coll, res(err), n, lit)
++	}
++	// sql_mode: 코어가 고정하는가(느슨한 서버를 DSN 세션 변수로 모사)
++	sep := "?"
++	if strings.Contains(mysqltest.DSN(), "?") {
++		sep = "&"
++	}
++	for _, extra := range []string{"sql_mode=%27%27", "autocommit=0"} {
++		db, err := mysql.Open(bg, mysqltest.DSN()+sep+extra, mysql.Options{MaxConns: 4}, func(x mysql.DBTX) Q { return Q{s: x, name: "mysql"} })
++		if err != nil {
++			t.Fatal("open")
++		}
++		le := env{"mysql", db, mysqltest.EngineOf(db)}
++		if extra == "autocommit=0" {
++			err := le.w("INSERT INTO c1 VALUES(50,'x')")
++			var n int
++			_ = e.db.Read(bg, func(ctx context.Context, q Q) error {
++				return q.Row(ctx, "SELECT count(*) FROM c1 WHERE id=50").Scan(&n)
++			})
++			t.Logf("DSN autocommit=0: Write err=%v, 다른 연결에서 보이는 행=%d", err, n)
++		} else {
++			err1 := le.w("INSERT INTO c1 VALUES(60,$1)", strings.Repeat("x", 30))
++			var s, mode string
++			_ = db.Read(bg, func(ctx context.Context, q Q) error {
++				return q.Row(ctx, "SELECT name,@@sql_mode FROM c1 WHERE id=60").Scan(&s, &mode)
++			})
++			t.Logf("DSN sql_mode='': varchar(20) 에 30자 → err=%v 저장길이=%d 세션 sql_mode=%q", err1, len(s), mode)
++		}
++		le.eng.Close()
++	}
++}
+diff --git a/qa2/harness_test.go b/qa2/harness_test.go
+new file mode 100644
+index 0000000..f85859d
+--- /dev/null
++++ b/qa2/harness_test.go
+@@ -0,0 +1,166 @@
++// QA-2 공용 하네스: 같은 원시 SQL 을 세 엔진의 dbx.DB 로 실행한다.
++package qa2_test
++
++import (
++	"context"
++	"database/sql"
++	"os"
++	"regexp"
++	"strings"
++	"testing"
++
++	"github.com/hopegiver/malgngo-core/dbx"
++	"github.com/hopegiver/malgngo-core/dbx/dbxtest"
++	"github.com/hopegiver/malgngo-core/dbx/mysql"
++	"github.com/hopegiver/malgngo-core/dbx/mysql/mysqltest"
++	"github.com/hopegiver/malgngo-core/dbx/pg"
++	"github.com/hopegiver/malgngo-core/dbx/spi"
++	"github.com/hopegiver/malgngo-core/dbx/sqlite"
++	"github.com/hopegiver/malgngo-core/dbx/sqlite/sqlitetest"
++	"github.com/jackc/pgx/v5"
++)
++
++var bg = context.Background()
++
++// Q 는 sqlc Queries 대역이다. Exec/QueryRow 만 있고 $n 자리표시자를 엔진 형식으로 바꾼다(번호 순서대로 쓸 것).
++type Q struct {
++	p    pg.DBTX
++	s    sqlite.DBTX
++	name string
++}
++
++var ph = regexp.MustCompile(`\$(\d+)`)
++
++func (q Q) conv(s string) string {
++	switch q.name {
++	case "sqlite":
++		return ph.ReplaceAllString(s, "?$1")
++	case "mysql":
++		return ph.ReplaceAllString(s, "?")
++	}
++	return s
++}
++func (q Q) Exec(ctx context.Context, s string, a ...any) (int64, error) {
++	if q.p != nil {
++		t, err := q.p.Exec(ctx, s, a...)
++		return t.RowsAffected(), err
++	}
++	r, err := q.s.ExecContext(ctx, q.conv(s), a...)
++	if err != nil {
++		return 0, err
++	}
++	n, _ := r.RowsAffected()
++	return n, nil
++}
++
++type scanner interface{ Scan(...any) error }
++
++func (q Q) Row(ctx context.Context, s string, a ...any) scanner {
++	if q.p != nil {
++		return q.p.QueryRow(ctx, s, a...)
++	}
++	return q.s.QueryRowContext(ctx, q.conv(s), a...)
++}
++func (q Q) Strings(ctx context.Context, s string, a ...any) ([]string, error) {
++	var out []string
++	if q.p != nil {
++		rows, err := q.p.Query(ctx, s, a...)
++		if err != nil {
++			return nil, err
++		}
++		return pgx.CollectRows(rows, pgx.RowTo[string])
++	}
++	rows, err := q.s.QueryContext(ctx, q.conv(s), a...)
++	if err != nil {
++		return nil, err
++	}
++	defer rows.Close()
++	for rows.Next() {
++		var v string
++		if err := rows.Scan(&v); err != nil {
++			return nil, err
++		}
++		out = append(out, v)
++	}
++	return out, rows.Err()
++}
++
++type env struct {
++	name string
++	db   *dbx.DB[Q]
++	eng  spi.Engine
++}
++
++func engines() []string {
++	v := os.Getenv("MALGNGO_TEST_ENGINES")
++	if v == "" {
++		v = "pg,sqlite"
++	}
++	return strings.Split(v, ",")
++}
++
++func open(t *testing.T, name string) env {
++	t.Helper()
++	switch name {
++	case "pg":
++		db := dbxtest.NewPG(t, nil, func(x pg.DBTX) Q { return Q{p: x, name: "pg"} })
++		return env{name, db, dbxtest.EngineOf(db)}
++	case "sqlite":
++		db := sqlitetest.New(t, nil, func(x sqlite.DBTX) Q { return Q{s: x, name: "sqlite"} })
++		return env{name, db, sqlitetest.EngineOf(db)}
++	case "mysql":
++		db := mysqltest.New(t, nil, func(x mysql.DBTX) Q { return Q{s: x, name: "mysql"} })
++		return env{name, db, mysqltest.EngineOf(db)}
++	}
++	t.Fatal(name)
++	return env{}
++}
++
++func each(t *testing.T, f func(t *testing.T, e env)) {
++	for _, n := range engines() {
++		t.Run(n, func(t *testing.T) { f(t, open(t, n)) })
++	}
++}
++
++func (e env) ddl(t *testing.T, stmts ...string) {
++	t.Helper()
++	for _, s := range stmts {
++		if _, err := e.eng.Core().Exec(bg, s); err != nil {
++			t.Fatalf("%s: %v", s, err)
++		}
++	}
++}
++
++func (e env) str(t *testing.T, s string, a ...any) string {
++	t.Helper()
++	var v string
++	if err := e.db.Read(bg, func(ctx context.Context, q Q) error { return q.Row(ctx, s, a...).Scan(&v) }); err != nil {
++		t.Fatalf("%s: %v", s, err)
++	}
++	return strings.TrimSpace(v)
++}
++
++var _ = sql.ErrNoRows
++
++// idCol 은 이진 비교 문자열 열의 타입이다(check 의 MySQL 규칙을 따른 선언).
++func (e env) vc() string {
++	if e.name == "mysql" {
++		return "varchar(100)"
++	}
++	return "text"
++}
++func (e env) tsType() string {
++	switch e.name {
++	case "mysql":
++		return "datetime(6)"
++	case "sqlite":
++		return "timestamp"
++	}
++	return "timestamptz"
++}
++func (e env) suffix() string {
++	if e.name == "mysql" {
++		return " ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin"
++	}
++	return ""
++}
+diff --git a/qa2/iso_test.go b/qa2/iso_test.go
+new file mode 100644
+index 0000000..481a5c8
+--- /dev/null
++++ b/qa2/iso_test.go
+@@ -0,0 +1,17 @@
++//go:build knownbug
++
++package qa2_test
++
++import (
++	"context"
++
++	"github.com/hopegiver/malgngo-core/dbx"
++)
++
++var isoCases = []dbx.TxOptions{{}, {Isolation: dbx.IsoReadCommitted}, {Isolation: dbx.IsoRepeatableRead}, {Isolation: dbx.IsoSerializable}, {ReadOnly: true}, {ReadOnly: true, Isolation: dbx.IsoRepeatableRead}, {Isolation: dbx.Isolation(99)}}
++
++func txShow(got, ro *string) func(context.Context, dbx.Tx[Q]) error {
++	return func(ctx context.Context, tx dbx.Tx[Q]) error {
++		return tx.Q().Row(ctx, "SELECT current_setting('transaction_isolation'), current_setting('transaction_read_only')").Scan(got, ro)
++	}
++}
+diff --git a/qa2/knownbug2_test.go b/qa2/knownbug2_test.go
+new file mode 100644
+index 0000000..e82ff2d
+--- /dev/null
++++ b/qa2/knownbug2_test.go
+@@ -0,0 +1,90 @@
++//go:build knownbug
++
++package qa2_test
++
++import (
++	"context"
++	"os"
++	"os/exec"
++	"path/filepath"
++	"runtime"
++	"strings"
++	"sync"
++	"testing"
++	"time"
++
++	"github.com/hopegiver/malgngo-core/dbx"
++)
++
++// QA2-12: SQLite 파일에 여러 프로세스가 동시에 migrate 해도 모두 성공해야 한다(자식 본체는 TestProbeMigrateMultiProcess).
++func TestKnownBugQA212_SQLiteMultiProcessMigrate(t *testing.T) {
++	bad := []string{}
++	for r := range 10 {
++		dsn := filepath.Join(t.TempDir(), "m.db")
++		var wg sync.WaitGroup
++		var mu sync.Mutex
++		for range 4 {
++			wg.Add(1)
++			go func() {
++				defer wg.Done()
++				cmd := exec.Command(os.Args[0], "-test.run", "^TestProbeMigrateMultiProcess$", "-test.v")
++				cmd.Env = append(os.Environ(), "QA2_CHILD_DSN="+dsn, "QA2_CHILD_ENGINE=sqlite")
++				b, _ := cmd.CombinedOutput()
++				for _, l := range strings.Split(string(b), "\n") {
++					if strings.HasPrefix(l, "CHILD") && !strings.HasSuffix(l, "<nil>") {
++						mu.Lock()
++						bad = append(bad, l)
++						mu.Unlock()
++					}
++				}
++			}()
++		}
++		wg.Wait()
++		_ = r
++	}
++	if len(bad) > 0 {
++		t.Errorf("40 프로세스 중 %d 실패, 예: %.200s", len(bad), bad[0])
++	}
++}
++
++// QA2-22: Goexit 로 콜백을 벗어나도 쓰기 연결이 돌아와야 한다.
++func TestKnownBugQA222_GoexitLeaksTx(t *testing.T) {
++	e := open(t, "sqlite")
++	done := make(chan struct{})
++	go func() {
++		defer close(done)
++		_ = e.db.Tx(bg, func(context.Context, dbx.Tx[Q]) error { runtime.Goexit(); return nil })
++	}()
++	<-done
++	ctx, cancel := context.WithTimeout(bg, 2*time.Second)
++	defer cancel()
++	if err := e.db.Tx(ctx, func(context.Context, dbx.Tx[Q]) error { return nil }); err != nil {
++		t.Error(err)
++	}
++}
++
++// QA2-23(대표 항목): 같은 코드가 세 엔진에서 같은 결과여야 한다.
++func TestKnownBugQA223_EngineDifferences(t *testing.T) {
++	each(t, func(t *testing.T, e env) {
++		blob := map[string]string{"pg": "bytea", "sqlite": "blob", "mysql": "varbinary(10)"}[e.name]
++		e.ddl(t, "CREATE TABLE n(id bigint PRIMARY KEY, s "+e.vc()+", u "+blob+", big bigint)"+e.suffix(),
++			"INSERT INTO n(id,s,big) VALUES(1,'kim',9223372036854775807)")
++		var n int
++		_ = e.db.Read(bg, func(ctx context.Context, q Q) error { return q.Row(ctx, "SELECT count(*) FROM n WHERE s LIKE $1", "KIM%").Scan(&n) })
++		if n != 0 {
++			t.Error("LIKE 가 대소문자를 무시함")
++		}
++		if err := e.w("INSERT INTO n(id,s) VALUES(2,$1)", "a\x00b"); err != nil {
++			t.Errorf("NUL 문자열: %v", err)
++		}
++		if err := e.w("UPDATE n SET big=big+1 WHERE id=1"); err == nil {
++			t.Error("정수 넘침이 성공함")
++		}
++		_ = e.w("INSERT INTO n(id,u) VALUES(3,$1)", []byte{})
++		var got []byte
++		_ = e.db.Read(bg, func(ctx context.Context, q Q) error { return q.Row(ctx, "SELECT u FROM n WHERE id=3").Scan(&got) })
++		if got == nil {
++			t.Error("빈 바이너리가 nil 로 읽힘")
++		}
++	})
++}
+diff --git a/qa2/knownbug_test.go b/qa2/knownbug_test.go
+new file mode 100644
+index 0000000..cafabdb
+--- /dev/null
++++ b/qa2/knownbug_test.go
+@@ -0,0 +1,244 @@
++//go:build knownbug
++
++// QA-2 의 dbx·migrate 결함 재현. 지금 HEAD 에서 실패해야 하고, 고치면 통과해야 한다.
++//
++//	MALGNGO_TEST_ENGINES=pg,sqlite,mysql MALGNGO_TEST_MYSQL_DSN=... go test -tags knownbug -run KnownBug -p 1 ./qa2/
++package qa2_test
++
++import (
++	"context"
++	"encoding/json"
++	"io"
++	"log/slog"
++	"net/http"
++	"strings"
++	"testing"
++	"time"
++
++	"github.com/hopegiver/malgngo-core/auth"
++	"github.com/hopegiver/malgngo-core/clock"
++	"github.com/hopegiver/malgngo-core/config"
++	"github.com/hopegiver/malgngo-core/dbx"
++	"github.com/hopegiver/malgngo-core/dbx/dbxtest"
++	"github.com/hopegiver/malgngo-core/dbx/mysql"
++	"github.com/hopegiver/malgngo-core/dbx/mysql/mysqltest"
++	"github.com/hopegiver/malgngo-core/dbx/pg"
++	"github.com/hopegiver/malgngo-core/errs"
++	"github.com/hopegiver/malgngo-core/migrate"
++	"github.com/hopegiver/malgngo-core/server"
++)
++
++func hasEngine(n string) bool {
++	return strings.Contains(","+strings.Join(engines(), ",")+",", ","+n+",")
++}
++
++// QA2-01: MySQL 교착을 삼키면 롤백 뒤 자동 커밋으로 부분 반영.
++func TestKnownBugQA201_MySQLDeadlockSwallowedAutocommits(t *testing.T) {
++	if !hasEngine("mysql") {
++		t.Fatal("MALGNGO_TEST_ENGINES 에 mysql 이 필요합니다")
++	}
++	e := open(t, "mysql")
++	_, out := deadlock(t, e, func(ctx context.Context, tx dbx.Tx[Q], err error, who int) error {
++		_, _ = tx.Q().Exec(ctx, "INSERT INTO log VALUES(9, 3)")
++		return errs.New(errs.Invalid, "중단: 롤백 기대")
++	})
++	if n := e.str(t, "SELECT CAST(count(*) AS CHAR(10)) FROM log WHERE step=3"); n != "0" {
++		t.Errorf("Tx 가 에러를 반환했는데(%v) 쓰기 %s건이 남음", out, n)
++	}
++}
++
++// QA2-02: 에러를 삼킨 Tx 는 모든 엔진에서 아무것도 커밋하지 않고 에러여야 한다.
++func TestKnownBugQA202_SwallowedErrorMustNotCommit(t *testing.T) {
++	each(t, func(t *testing.T, e env) {
++		e.ddl(t, "CREATE TABLE a(id bigint PRIMARY KEY)"+e.suffix(), "INSERT INTO a VALUES(1)")
++		err := e.db.Tx(bg, func(ctx context.Context, tx dbx.Tx[Q]) error {
++			if _, err := tx.Q().Exec(ctx, "INSERT INTO a VALUES(2)"); err != nil {
++				return err
++			}
++			_, _ = tx.Q().Exec(ctx, "INSERT INTO a VALUES(1)")
++			return nil
++		})
++		if n := e.str(t, "SELECT CAST(count(*) AS CHAR(10)) FROM a"); err == nil || n != "1" {
++			t.Errorf("err=%v rows=%s (기대: 에러, 1)", err, n)
++		}
++	})
++}
++
++// QA2-03: 교착을 "중복"으로 바꾸는 흔한 코드에서도 재시도돼야 한다(또는 IsConflict 가 교착에 거짓).
++func TestKnownBugQA203_IsConflictDisablesRetry(t *testing.T) {
++	for _, name := range engines() {
++		if name == "sqlite" {
++			continue
++		}
++		t.Run(name, func(t *testing.T) {
++			e := open(t, name)
++			_, out := deadlock(t, e, func(_ context.Context, _ dbx.Tx[Q], err error, _ int) error {
++				if dbx.IsConflict(err) {
++					return errs.New(errs.Conflict, "이미 존재합니다")
++				}
++				return err
++			})
++			if out[0] != nil || out[1] != nil {
++				t.Errorf("교착이 재시도 없이 호출자에게 감: %v", out)
++			}
++		})
++	}
++}
++
++// QA2-04: 시간대가 섞여도 정렬·범위·동등 비교가 같아야 한다.
++func TestKnownBugQA204_SQLiteTimeCompare(t *testing.T) {
++	each(t, func(t *testing.T, e env) {
++		e.ddl(t, "CREATE TABLE ev(id bigint PRIMARY KEY, at "+e.tsType()+" NOT NULL)"+e.suffix())
++		base := time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC)
++		for i, v := range []time.Time{base.Add(time.Hour), base.Add(2 * time.Hour).In(time.FixedZone("K", 9*3600)), base.Add(3 * time.Hour).In(time.FixedZone("E", -5*3600))} {
++			if err := e.w("INSERT INTO ev VALUES($1,$2)", i+1, v); err != nil {
++				t.Fatal(err)
++			}
++		}
++		var n int
++		if err := e.db.Read(bg, func(ctx context.Context, q Q) error {
++			return q.Row(ctx, "SELECT count(*) FROM ev WHERE at < $1", base.Add(150*time.Minute)).Scan(&n)
++		}); err != nil || n != 2 {
++			t.Errorf("at < 02:30Z: %d건 (기대 2) %v", n, err)
++		}
++		if got := e.str(t, "SELECT CAST(id AS CHAR(10)) FROM ev ORDER BY at LIMIT 1"); got != "1" {
++			t.Errorf("가장 이른 행 %s (기대 1)", got)
++		}
++		var body struct{ Due time.Time }
++		now := clock.System.Now()
++		_ = json.Unmarshal([]byte(`{"due":"`+now.Add(time.Hour).UTC().Format(time.RFC3339)+`"}`), &body)
++		_ = e.w("INSERT INTO ev VALUES(10,$1)", body.Due)
++		_ = e.db.Read(bg, func(ctx context.Context, q Q) error {
++			return q.Row(ctx, "SELECT count(*) FROM ev WHERE id=10 AND at < $1", clock.System.Now()).Scan(&n)
++		})
++		if n != 0 {
++			t.Error("1시간 뒤 마감(JSON Z)이 서버 시계보다 과거로 판정됨(서버 TZ 가 UTC 보다 동쪽일 때)")
++		}
++	})
++}
++
++// QA2-05: 후행 공백이 다른 값이어야 한다.
++func TestKnownBugQA205_TrailingSpace(t *testing.T) {
++	each(t, func(t *testing.T, e env) {
++		e.ddl(t, "CREATE TABLE u(id bigint PRIMARY KEY, name "+e.vc()+" NOT NULL UNIQUE)"+e.suffix(), "INSERT INTO u VALUES(1,'admin')")
++		var n int
++		_ = e.db.Read(bg, func(ctx context.Context, q Q) error {
++			return q.Row(ctx, "SELECT count(*) FROM u WHERE name=$1", "admin  ").Scan(&n)
++		})
++		if err := e.w("INSERT INTO u VALUES(2,$1)", "admin "); err != nil || n != 0 {
++			t.Errorf("'admin ' 삽입 err=%v, 'admin  ' 조회 일치 %d (기대 nil, 0)", err, n)
++		}
++	})
++}
++
++// QA2-06·07: DSN 의 sql_mode·autocommit 은 고정값이 이겨야 한다.
++func TestKnownBugQA206207_MySQLSessionPinned(t *testing.T) {
++	if !hasEngine("mysql") {
++		t.Fatal("MALGNGO_TEST_ENGINES 에 mysql 이 필요합니다")
++	}
++	e := open(t, "mysql")
++	e.ddl(t, "CREATE TABLE s(id bigint PRIMARY KEY, v varchar(5))"+e.suffix())
++	sep := "?"
++	if strings.Contains(mysqltest.DSN(), "?") {
++		sep = "&"
++	}
++	db, err := mysql.Open(bg, mysqltest.DSN()+sep+"sql_mode=%27%27&autocommit=0", mysql.Options{MaxConns: 2}, func(x mysql.DBTX) Q { return Q{s: x, name: "mysql"} })
++	if err != nil {
++		t.Fatal("open")
++	}
++	defer mysqltest.EngineOf(db).Close()
++	if err := db.Write(bg, func(ctx context.Context, q Q) error { _, err := q.Exec(ctx, "INSERT INTO s VALUES(1,'x')"); return err }); err != nil {
++		t.Fatal(err)
++	}
++	if n := e.str(t, "SELECT CAST(count(*) AS CHAR(5)) FROM s"); n != "1" {
++		t.Errorf("autocommit=0: 성공한 Write 가 반영되지 않음(%s행)", n)
++	}
++	if err := db.Write(bg, func(ctx context.Context, q Q) error {
++		_, err := q.Exec(ctx, "INSERT INTO s VALUES(2,'0123456789')")
++		return err
++	}); err == nil {
++		t.Error("sql_mode='': 초과 길이가 조용히 저장됨")
++	}
++}
++
++// QA2-08: 커밋 중 단절은 두 엔진 모두 Unavailable.
++func TestKnownBugQA208_PGDisconnectKind(t *testing.T) {
++	e, db, p := viaProxy(t, "pg")
++	e.ddl(t, "CREATE TABLE a(id bigint)")
++	p.arm("commit", true)
++	err := db.Tx(bg, func(ctx context.Context, tx dbx.Tx[Q]) error {
++		_, err := tx.Q().Exec(ctx, "INSERT INTO a VALUES(1)")
++		return err
++	})
++	if errs.KindOf(err) != errs.Unavailable {
++		t.Errorf("kind=%v err=%v", errs.KindOf(err), err)
++	}
++}
++
++// QA2-09: 중간 버전이 미적용이면 준비 검사가 실패해야 하고, 적용된 파일이 사라지면 Up 이 실패해야 한다.
++func TestKnownBugQA209_MigrationGap(t *testing.T) {
++	each(t, func(t *testing.T, e env) {
++		a := "CREATE TABLE IF NOT EXISTS m1(id bigint)" + e.suffix()
++		b := "CREATE TABLE IF NOT EXISTS m2(id bigint)" + e.suffix()
++		c := "CREATE TABLE IF NOT EXISTS m3(id bigint)" + e.suffix()
++		if _, err := migrate.Up(bg, e.eng, "app", mf(map[string]string{"0001_a.up.sql": a, "0003_c.up.sql": c})); err != nil {
++			t.Fatal(err)
++		}
++		full := mf(map[string]string{"0001_a.up.sql": a, "0002_b.up.sql": b, "0003_c.up.sql": c})
++		m, _ := auth.NewManager(e.eng.Core(), clock.System, auth.Config{Kind: auth.KindUser, Secure: true, Idle: time.Hour, Max: time.Hour})
++		srv, err := server.New(server.Options{Config: config.ServerDefaults(), Logger: slog.New(slog.NewTextHandler(io.Discard, nil)), API: http.NotFoundHandler(),
++			Engine: e.eng, Auth: []*auth.Manager{m}, Schemas: []server.Schema{{Line: "app", Migrations: full, MinCompatible: 3}}})
++		if err != nil {
++			t.Fatal(err)
++		}
++		if _, err := srv.CheckSchema(bg); err == nil {
++			t.Error("0002 미적용인데 CheckSchema 통과")
++		}
++		if _, err := migrate.Up(bg, e.eng, "app", mf(map[string]string{"0001_a.up.sql": a})); err == nil {
++			t.Error("적용된 0003 파일이 사라졌는데 Up 성공")
++		}
++	})
++}
++
++// QA2-10: 마이그레이션은 서비스용 statement_timeout 에 끊기지 않아야 한다.
++func TestKnownBugQA210_MigrationStatementTimeout(t *testing.T) {
++	db, err := pg.Open(bg, dbxtest.Schema(t), pg.Options{MaxConns: 2, StatementTimeout: time.Second}, func(x pg.DBTX) Q { return Q{p: x, name: "pg"} })
++	if err != nil {
++		t.Fatal(err)
++	}
++	eng := dbxtest.EngineOf(db)
++	defer eng.Close()
++	if _, err := migrate.Up(bg, eng, "app", mf(map[string]string{"0001_slow.up.sql": "SELECT pg_sleep(1.5)"})); err != nil {
++		t.Error(err)
++	}
++}
++
++// QA2-17: Read 의 읽기 전용 보장은 앞선 읽기 쿼리와 무관해야 한다.
++func TestKnownBugQA217_ReadPoolPoison(t *testing.T) {
++	e := open(t, "pg")
++	e.ddl(t, "CREATE TABLE a(id bigint)")
++	for range 8 {
++		_ = e.db.Read(bg, func(ctx context.Context, q Q) error {
++			var s string
++			return q.Row(ctx, "SELECT set_config('default_transaction_read_only','off',false)").Scan(&s)
++		})
++	}
++	if err := e.db.Read(bg, func(ctx context.Context, q Q) error { _, err := q.Exec(ctx, "INSERT INTO a VALUES(1)"); return err }); err == nil {
++		t.Error("db.Read 안의 INSERT 가 성공함")
++	}
++}
++
++// 관측(Minor, QA2-21): Read 밖으로 샌 q 를 쓰면 에러여야 한다(PG 는 nil 역참조 패닉).
++func TestKnownBugQA221_EscapedReadQPanics(t *testing.T) {
++	e := open(t, "pg")
++	var leaked Q
++	_ = e.db.Read(bg, func(_ context.Context, q Q) error { leaked = q; return nil })
++	defer func() {
++		if p := recover(); p != nil {
++			t.Errorf("패닉: %v", p)
++		}
++	}()
++	if _, err := leaked.Exec(bg, "SELECT 1"); err == nil {
++		t.Error("반납한 연결에서 실행됨")
++	}
++}
+diff --git a/qa2/migrate_my_test.go b/qa2/migrate_my_test.go
+new file mode 100644
+index 0000000..c658bed
+--- /dev/null
++++ b/qa2/migrate_my_test.go
+@@ -0,0 +1,26 @@
++//go:build knownbug
++
++package qa2_test
++
++import (
++	"testing"
++
++	"github.com/hopegiver/malgngo-core/dbx/mysql"
++	"github.com/hopegiver/malgngo-core/dbx/mysql/mysqltest"
++	"github.com/hopegiver/malgngo-core/dbx/spi"
++)
++
++// 부모가 시험 잠금(GET_LOCK)을 쥐고 DB 를 비운 뒤 자식 프로세스가 같은 DB 에 접속한다.
++func resetMySQL(t *testing.T) string {
++	mysqltest.Reset(t)
++	return mysqltest.DSN()
++}
++
++func openMySQLNoReset(t *testing.T, dsn string) spi.Engine {
++	db, err := mysql.Open(bg, dsn, mysql.Options{MaxConns: 2}, func(x mysql.DBTX) Q { return Q{s: x, name: "mysql"} })
++	if err != nil {
++		println("CHILD open-err")
++		return nil
++	}
++	return mysqltest.EngineOf(db)
++}
+diff --git a/qa2/migrate_test.go b/qa2/migrate_test.go
+new file mode 100644
+index 0000000..86be9b8
+--- /dev/null
++++ b/qa2/migrate_test.go
+@@ -0,0 +1,234 @@
++//go:build knownbug
++
++package qa2_test
++
++import (
++	"context"
++	"fmt"
++	"io"
++	"io/fs"
++	"log/slog"
++	"os"
++	"os/exec"
++	"path/filepath"
++	"strings"
++	"sync"
++	"testing"
++	"testing/fstest"
++	"time"
++
++	"github.com/hopegiver/malgngo-core/auth"
++	"github.com/hopegiver/malgngo-core/clock"
++	"github.com/hopegiver/malgngo-core/config"
++	"github.com/hopegiver/malgngo-core/dbx/dbxtest"
++	"github.com/hopegiver/malgngo-core/dbx/pg"
++	"github.com/hopegiver/malgngo-core/dbx/spi"
++	"github.com/hopegiver/malgngo-core/dbx/sqlite"
++	"github.com/hopegiver/malgngo-core/migrate"
++	"github.com/hopegiver/malgngo-core/server"
++	"net/http"
++)
++
++func mf(m map[string]string) fs.FS {
++	f := fstest.MapFS{}
++	for k, v := range m {
++		f[k] = &fstest.MapFile{Data: []byte(v)}
++	}
++	return f
++}
++
++func tableExists(e env, name string) bool {
++	_, err := e.eng.Core().Exec(bg, "SELECT * FROM "+name+" WHERE 1=0")
++	return err == nil
++}
++
++func TestProbeMigrateGapAndMissing(t *testing.T) {
++	each(t, func(t *testing.T, e env) {
++		a := "CREATE TABLE IF NOT EXISTS m1(id bigint)" + e.suffix()
++		b := "CREATE TABLE IF NOT EXISTS m2(id bigint)" + e.suffix()
++		c := "CREATE TABLE IF NOT EXISTS m3(id bigint)" + e.suffix()
++		_, err := migrate.Up(bg, e.eng, "app", mf(map[string]string{"0001_a.up.sql": a, "0003_c.up.sql": c}))
++		if err != nil {
++			t.Fatal(err)
++		}
++		// 병합으로 0002 가 뒤늦게 들어왔다. 아직 migrate up 을 안 한 상태에서 serve 판정
++		full := mf(map[string]string{"0001_a.up.sql": a, "0002_b.up.sql": b, "0003_c.up.sql": c})
++		m, _ := auth.NewManager(e.eng.Core(), clock.System, auth.Config{Kind: auth.KindUser, Secure: true, Idle: time.Hour, Max: time.Hour})
++		srv, err := server.New(server.Options{Config: config.ServerDefaults(), Logger: slog.New(slog.NewTextHandler(io.Discard, nil)), API: http.NotFoundHandler(),
++			Engine: e.eng, Auth: []*auth.Manager{m}, Schemas: []server.Schema{{Line: "app", Migrations: full, MinCompatible: 3}}})
++		if err != nil {
++			t.Log("server.New:", err)
++		} else {
++			ahead, cerr := srv.CheckSchema(bg)
++			t.Logf("0002 미적용(최소 호환 3): CheckSchema err=%v ahead=%v m2존재=%v", cerr, ahead, tableExists(e, "m2"))
++		}
++		applied, err := migrate.Up(bg, e.eng, "app", full)
++		t.Logf("뒤늦은 0002: applied=%v err=%v (순서 역전 경고 없음?)", applied, err)
++		// 적용된 파일이 사라짐 + 이름 변경
++		applied, err = migrate.Up(bg, e.eng, "app", mf(map[string]string{"0001_a.up.sql": a}))
++		t.Logf("적용된 0002·0003 파일 삭제: applied=%v err=%v", applied, err)
++		applied, err = migrate.Up(bg, e.eng, "app", mf(map[string]string{"0001_zzz.up.sql": a, "0002_b.up.sql": b, "0003_c.up.sql": c}))
++		t.Logf("이름만 변경: applied=%v err=%v", applied, err)
++		_, err = migrate.Up(bg, e.eng, "app", mf(map[string]string{"0001_a.up.sql": a + " ", "0002_b.up.sql": b, "0003_c.up.sql": c}))
++		t.Logf("공백 변경: %v", err)
++		_, err = migrate.Up(bg, e.eng, "app", mf(map[string]string{"0001_a.up.sql": strings.ReplaceAll(a, " ", "\r\n"), "0002_b.up.sql": b, "0003_c.up.sql": c}))
++		t.Logf("줄끝 CRLF: %v", err)
++		// 하위 디렉터리·.sql 접미어
++		_, err = migrate.Up(bg, e.eng, "app", mf(map[string]string{"0001_a.up.sql": a, "0002_b.up.sql": b, "0003_c.up.sql": c, "sub/0004_d.up.sql": "garbage"}))
++		t.Logf("하위 디렉터리의 0004: %v (조용히 무시?)", err)
++	})
++}
++
++// 한 파일의 둘째 문장이 실패하면: 에러가 나는가, 첫 문장은 롤백되는가, 재실행은?
++func TestProbeMigrateMidFailure(t *testing.T) {
++	each(t, func(t *testing.T, e env) {
++		pre := "CREATE TABLE seed(id bigint PRIMARY KEY)" + e.suffix()
++		if _, err := migrate.Up(bg, e.eng, "app", mf(map[string]string{"0001_a.up.sql": pre})); err != nil {
++			t.Fatal(err)
++		}
++		cnt := func() string { return e.str(t, "SELECT CAST(count(*) AS CHAR(10)) FROM seed") }
++		for _, c := range []struct{ name, sql string }{
++			{"둘째 DML 실패", "INSERT INTO seed VALUES(1);\nINSERT INTO seed VALUES(1);"},
++			{"셋째 DML 실패", "INSERT INTO seed VALUES(1);\nINSERT INTO seed VALUES(2);\nINSERT INTO nosuch VALUES(1);"},
++			{"둘째 DML 실패 뒤 성공문", "INSERT INTO seed VALUES(1);\nINSERT INTO seed VALUES(1);\nINSERT INTO seed VALUES(3);"},
++			{"파일 안 COMMIT", "INSERT INTO seed VALUES(7);\nCOMMIT;\nINSERT INTO nosuch VALUES(1);"},
++		} {
++			fsys := mf(map[string]string{"0001_a.up.sql": pre, "0002_x.up.sql": c.sql})
++			applied, err := migrate.Up(bg, e.eng, "app", fsys)
++			v, _ := migrate.Version(bg, e.eng, "app")
++			t.Logf("%s: applied=%v version=%d seed 행=%s err=%v", c.name, applied, v, cnt(), err != nil)
++			ctx, cancel := context.WithTimeout(bg, 5*time.Second)
++			werr := e.db.Write(ctx, func(ctx context.Context, q Q) error { _, err := q.Exec(ctx, "DELETE FROM seed"); return err })
++			cancel()
++			if werr != nil {
++				t.Logf("  실패 뒤 Write: %v", werr)
++			}
++			_, _ = e.eng.Core().Exec(bg, "DELETE FROM core_schema_migrations WHERE line='app' AND version=2")
++		}
++	})
++}
++
++// PostgreSQL: 서비스용 statement_timeout 이 마이그레이션·잠금 대기에도 걸린다(app.migrateUp 은 serve 와 같은 openDB 를 쓴다).
++func TestProbeMigrateStatementTimeout(t *testing.T) {
++	if !strings.Contains(strings.Join(engines(), ","), "pg") {
++		return
++	}
++	dsn := dbxtest.Schema(t)
++	open := func() spi.Engine {
++		db, err := pg.Open(bg, dsn, pg.Options{MaxConns: 2, StatementTimeout: time.Second}, func(x pg.DBTX) Q { return Q{p: x, name: "pg"} })
++		if err != nil {
++			t.Fatal(err)
++		}
++		return dbxtest.EngineOf(db)
++	}
++	e1, e2 := open(), open()
++	defer e1.Close()
++	defer e2.Close()
++	_, err := migrate.Up(bg, e1, "app", mf(map[string]string{"0001_slow.up.sql": "SELECT pg_sleep(1.5)"}))
++	t.Logf("1.5초 마이그레이션(statement_timeout=1s): %v", err)
++	// 다른 프로세스가 0.8+0.8초짜리 마이그레이션을 도는 동안 기다리는 쪽
++	two := mf(map[string]string{"0001_a.up.sql": "SELECT pg_sleep(0.8)", "0002_b.up.sql": "SELECT pg_sleep(0.8)"})
++	var wg sync.WaitGroup
++	wg.Add(1)
++	go func() {
++		defer wg.Done()
++		_, err := migrate.Up(bg, e1, "app", two)
++		t.Logf("선행자: %v", err)
++	}()
++	time.Sleep(200 * time.Millisecond)
++	_, err = migrate.Up(bg, e2, "app", two)
++	t.Logf("대기자: %v", err)
++	wg.Wait()
++}
++
++// 여러 프로세스 동시 마이그레이션.
++func TestProbeMigrateMultiProcess(t *testing.T) {
++	files := map[string]string{}
++	if dsn := os.Getenv("QA2_CHILD_DSN"); dsn != "" {
++		name := os.Getenv("QA2_CHILD_ENGINE")
++		for i := 1; i <= 8; i++ {
++			files[fmt.Sprintf("%04d_t.up.sql", i)] = fmt.Sprintf("CREATE TABLE mp%d(id bigint)", i)
++		}
++		var eng spi.Engine
++		switch name {
++		case "sqlite":
++			db, err := sqlite.Open(bg, dsn, sqlite.Options{}, func(x sqlite.DBTX) Q { return Q{s: x, name: "sqlite"} })
++			if err != nil {
++				fmt.Println("CHILD open-err", err)
++				return
++			}
++			eng = dbxtest.EngineOf(db)
++		case "pg":
++			db, err := pg.Open(bg, dsn, pg.Options{MaxConns: 2, StatementTimeout: 10 * time.Second}, func(x pg.DBTX) Q { return Q{p: x, name: "pg"} })
++			if err != nil {
++				fmt.Println("CHILD open-err", err)
++				return
++			}
++			eng = dbxtest.EngineOf(db)
++		case "mysql":
++			eng = openMySQLNoReset(t, dsn)
++		}
++		if eng == nil {
++			return
++		}
++		defer eng.Close()
++		if _, err := migrate.Up(bg, eng, migrate.CoreLine, migrate.Core(eng)); err != nil {
++			fmt.Println("CHILD core-err", err)
++			return
++		}
++		ap, err := migrate.Up(bg, eng, "app", mf(files))
++		fmt.Println("CHILD done", ap, err)
++		return
++	}
++	for _, name := range engines() {
++		t.Run(name, func(t *testing.T) {
++			fails := map[string]int{}
++			applied := 0
++			rounds := 5
++			for r := 0; r < rounds; r++ {
++				var dsn string
++				switch name {
++				case "sqlite":
++					dsn = filepath.Join(t.TempDir(), fmt.Sprintf("m%d.db", r))
++				case "pg":
++					dsn = dbxtest.Schema(t)
++				}
++				t.Run(fmt.Sprint("round", r), func(t *testing.T) {
++					if name == "mysql" {
++						dsn = resetMySQL(t)
++					}
++					var wg sync.WaitGroup
++					outs := make([]string, 4)
++					for i := range outs {
++						wg.Add(1)
++						go func() {
++							defer wg.Done()
++							cmd := exec.Command(os.Args[0], "-test.run", "^TestProbeMigrateMultiProcess$", "-test.v", "-test.count=1")
++							cmd.Env = append(os.Environ(), "QA2_CHILD_DSN="+dsn, "QA2_CHILD_ENGINE="+name)
++							b, _ := cmd.CombinedOutput()
++							for _, l := range strings.Split(string(b), "\n") {
++								if strings.HasPrefix(l, "CHILD") {
++									outs[i] = l
++								}
++							}
++						}()
++					}
++					wg.Wait()
++					for _, o := range outs {
++						if !strings.HasSuffix(o, "<nil>") {
++							k := o
++							if len(k) > 150 {
++								k = k[:150]
++							}
++							fails[k]++
++						}
++						if strings.Contains(o, "[1 2 3 4 5 6 7 8]") {
++							applied++
++						}
++					}
++				})
++			}
++			t.Logf("%s: %d라운드×4프로세스, 실패 %v, 8개 전부를 적용한 프로세스 수=%d", name, rounds, fails, applied)
++		})
++	}
++}
+diff --git a/qa2/poison_test.go b/qa2/poison_test.go
+new file mode 100644
+index 0000000..a0e330f
+--- /dev/null
++++ b/qa2/poison_test.go
+@@ -0,0 +1,66 @@
++//go:build knownbug
++
++package qa2_test
++
++import (
++	"context"
++	"testing"
++	"time"
++)
++
++// check 를 통과하는 읽기 쿼리(set_config·세션 잠금)가 풀 연결에 상태를 남기는가.
++func TestProbePoolPoison(t *testing.T) {
++	e := open(t, "pg")
++	e.ddl(t, "CREATE TABLE a(id bigint)")
++	sch := e.str(t, "SELECT current_schema()")
++	run := func(sql string) {
++		for range 8 { // 읽기 풀(4)의 모든 연결에 닿게
++			if err := e.db.Read(bg, func(ctx context.Context, q Q) error { var s string; return q.Row(ctx, sql).Scan(&s) }); err != nil {
++				t.Log(sql, err)
++			}
++		}
++	}
++	run("SELECT set_config('default_transaction_read_only','off',false)")
++	n := 0
++	for range 8 {
++		if e.db.Read(bg, func(ctx context.Context, q Q) error { _, err := q.Exec(ctx, "INSERT INTO a VALUES(1)"); return err }) == nil {
++			n++
++		}
++	}
++	t.Logf("set_config(read_only=off) 뒤 db.Read 안의 INSERT 성공 %d/8", n)
++	run("SELECT set_config('search_path','pg_catalog',false)")
++	err := e.db.Read(bg, func(ctx context.Context, q Q) error { var c int; return q.Row(ctx, "SELECT count(*) FROM a").Scan(&c) })
++	t.Logf("set_config(search_path) 뒤 같은 표 조회: %v (원래 스키마 %s)", err, sch)
++}
++
++// Read 안 세션 잠금 → 반환 뒤에도 잠금이 남는다.
++func TestProbeLockLeak(t *testing.T) {
++	e := open(t, "pg")
++	if err := e.db.Read(bg, func(ctx context.Context, q Q) error {
++		var s string
++		return q.Row(ctx, "SELECT pg_advisory_lock(987654321)::text").Scan(&s)
++	}); err != nil {
++		t.Fatal(err)
++	}
++	var n int
++	ctx, c := context.WithTimeout(bg, time.Second)
++	defer c()
++	_ = e.db.Read(ctx, func(ctx context.Context, q Q) error {
++		return q.Row(ctx, "SELECT count(*) FROM pg_locks WHERE locktype='advisory' AND objid=987654321").Scan(&n)
++	})
++	t.Logf("Read 반환 뒤 남은 advisory lock: %d", n)
++}
++
++// 격리 수준이 실제로 적용되는가.
++func TestProbeIsolation(t *testing.T) {
++	each(t, func(t *testing.T, e env) {
++		if e.name != "pg" {
++			return
++		}
++		for _, o := range isoCases {
++			var got, ro string
++			err := e.db.TxWith(bg, o, txShow(&got, &ro))
++			t.Logf("%+v → isolation=%s read_only=%s %v", o, got, ro, err)
++		}
++	})
++}
+diff --git a/qa2/proxy_test.go b/qa2/proxy_test.go
+new file mode 100644
+index 0000000..d7b5718
+--- /dev/null
++++ b/qa2/proxy_test.go
+@@ -0,0 +1,305 @@
++//go:build knownbug
++
++package qa2_test
++
++import (
++	"bytes"
++	"context"
++	"fmt"
++	"io"
++	"net"
++	"net/url"
++	"strings"
++	"sync"
++	"sync/atomic"
++	"testing"
++	"time"
++
++	gmysql "github.com/go-sql-driver/mysql"
++	"github.com/hopegiver/malgngo-core/dbx"
++	"github.com/hopegiver/malgngo-core/dbx/dbxtest"
++	"github.com/hopegiver/malgngo-core/dbx/mysql"
++	"github.com/hopegiver/malgngo-core/dbx/mysql/mysqltest"
++	"github.com/hopegiver/malgngo-core/dbx/pg"
++	"github.com/hopegiver/malgngo-core/errs"
++)
++
++// proxy 는 이 시험의 연결만 지난다. arm(marker, forward) 뒤 marker 를 담은 클라이언트 패킷이 오면
++// forward=true: 서버로 보내고 응답은 버린 채 끊는다(결과 불명). false: 보내지 않고 끊는다.
++type proxy struct {
++	ln      net.Listener
++	target  string
++	mu      sync.Mutex
++	marker  []byte
++	forward bool
++	hits    atomic.Int32
++	conns   []net.Conn
++}
++
++func newProxy(t *testing.T, target string) *proxy {
++	ln, err := net.Listen("tcp", "127.0.0.1:0")
++	if err != nil {
++		t.Fatal(err)
++	}
++	p := &proxy{ln: ln, target: target}
++	t.Cleanup(func() { ln.Close(); p.cutAll() })
++	go func() {
++		for {
++			c, err := ln.Accept()
++			if err != nil {
++				return
++			}
++			s, err := net.Dial("tcp", p.target)
++			if err != nil {
++				c.Close()
++				continue
++			}
++			p.mu.Lock()
++			p.conns = append(p.conns, c, s)
++			p.mu.Unlock()
++			var drop atomic.Bool
++			go func() { // client -> server
++				buf := make([]byte, 64<<10)
++				for {
++					n, err := c.Read(buf)
++					if n > 0 {
++						p.mu.Lock()
++						m, fw := p.marker, p.forward
++						hit := m != nil && bytes.Contains(bytes.ToLower(buf[:n]), m)
++						if hit {
++							p.marker = nil
++						}
++						p.mu.Unlock()
++						if hit {
++							p.hits.Add(1)
++							drop.Store(true)
++							if fw {
++								_, _ = s.Write(buf[:n])
++								time.Sleep(300 * time.Millisecond) // 서버가 처리할 시간
++							}
++							c.Close()
++							s.Close()
++							return
++						}
++						_, _ = s.Write(buf[:n])
++					}
++					if err != nil {
++						s.Close()
++						return
++					}
++				}
++			}()
++			go func() {
++				buf := make([]byte, 64<<10)
++				for {
++					n, err := s.Read(buf)
++					if n > 0 && !drop.Load() {
++						_, _ = c.Write(buf[:n])
++					}
++					if err != nil {
++						if !drop.Load() {
++							c.Close()
++						}
++						return
++					}
++				}
++			}()
++			_ = io.EOF
++		}
++	}()
++	return p
++}
++func (p *proxy) arm(m string, fw bool) {
++	p.mu.Lock()
++	p.marker, p.forward = []byte(strings.ToLower(m)), fw
++	p.mu.Unlock()
++}
++func (p *proxy) cutAll() {
++	p.mu.Lock()
++	defer p.mu.Unlock()
++	for _, c := range p.conns {
++		c.Close()
++	}
++	p.conns = nil
++}
++
++// viaProxy 는 직접 연결 env(스키마·표 준비·검증용)와, 프록시를 지나는 dbx.DB 를 함께 만든다.
++func viaProxy(t *testing.T, name string) (env, *dbx.DB[Q], *proxy) {
++	t.Helper()
++	switch name {
++	case "pg":
++		dsn := dbxtest.Schema(t)
++		u, _ := url.Parse(dsn)
++		schema := u.Query().Get("search_path")
++		direct, err := pg.Open(bg, dsn, pg.Options{MaxConns: 4}, func(x pg.DBTX) Q { return Q{p: x, name: "pg"} })
++		if err != nil {
++			t.Fatal(err)
++		}
++		de := dbxtest.EngineOf(direct)
++		t.Cleanup(de.Close)
++		p := newProxy(t, u.Host)
++		pu := *u
++		pu.Host = p.ln.Addr().String()
++		q := url.Values{"sslmode": {"disable"}, "application_name": {"qa2proxy"}}
++		pu.RawQuery = q.Encode()
++		db, err := pg.Open(bg, pu.String(), pg.Options{MaxConns: 4, SearchPath: schema}, func(x pg.DBTX) Q { return Q{p: x, name: "pg"} })
++		if err != nil {
++			t.Fatal(err)
++		}
++		t.Cleanup(dbxtest.EngineOf(db).Close)
++		return env{name, direct, de}, db, p
++	case "mysql":
++		e := open(t, "mysql")
++		conv, err := mysql.DSN(mysqltest.DSN())
++		if err != nil {
++			t.Fatal(err)
++		}
++		cfg, err := gmysql.ParseDSN(conv)
++		if err != nil {
++			t.Fatal("dsn")
++		}
++		p := newProxy(t, cfg.Addr)
++		cfg.Addr = p.ln.Addr().String()
++		db, err := mysql.Open(bg, cfg.FormatDSN(), mysql.Options{MaxConns: 4}, func(x mysql.DBTX) Q { return Q{s: x, name: "mysql"} })
++		if err != nil {
++			t.Fatal("open via proxy 실패")
++		}
++		t.Cleanup(mysqltest.EngineOf(db).Close)
++		return e, db, p
++	}
++	t.Fatal(name)
++	return env{}, nil, nil
++}
++
++func TestProbeCommitDisconnect(t *testing.T) {
++	for _, name := range engines() {
++		if name == "sqlite" {
++			continue
++		}
++		t.Run(name, func(t *testing.T) {
++			e, db, p := viaProxy(t, name)
++			e.ddl(t, "CREATE TABLE a(id bigint)"+e.suffix())
++			count := func() string { return e.str(t, "SELECT CAST(count(*) AS CHAR(10)) FROM a") }
++			for _, fw := range []bool{true, false} {
++				// Tx 커밋 중 단절
++				e.ddl(t, "DELETE FROM a")
++				runs := 0
++				p.arm("commit", fw)
++				err := db.Tx(bg, func(ctx context.Context, tx dbx.Tx[Q]) error {
++					runs++
++					_, err := tx.Q().Exec(ctx, "INSERT INTO a VALUES(1)")
++					return err
++				})
++				time.Sleep(200 * time.Millisecond)
++				t.Logf("Tx commit 단절(서버전달=%v): 콜백 %d회 kind=%v err=%v 반영=%s", fw, runs, errs.KindOf(err), err, count())
++				// 자동 커밋 Write 중 단절
++				e.ddl(t, "DELETE FROM a")
++				runs = 0
++				p.arm("insert into a values(7)", fw)
++				err = db.Write(bg, func(ctx context.Context, q Q) error {
++					runs++
++					_, err := q.Exec(ctx, "INSERT INTO a VALUES(7)")
++					return err
++				})
++				time.Sleep(200 * time.Millisecond)
++				t.Logf("Write 단절(서버전달=%v): 콜백 %d회 kind=%v err=%v 반영=%s hits=%d", fw, runs, errs.KindOf(err), err, count(), p.hits.Load())
++			}
++		})
++	}
++}
++
++// 유휴 연결이 모두 끊긴 뒤: 각 메서드가 몇 번 실패하는가. 재접속 연결에도 세션 설정이 적용되는가.
++func TestProbeDeadPool(t *testing.T) {
++	for _, name := range engines() {
++		if name == "sqlite" {
++			continue
++		}
++		t.Run(name, func(t *testing.T) {
++			_, db, p := viaProxy(t, name)
++			warm := func() {
++				var wg sync.WaitGroup
++				var gate sync.WaitGroup
++				gate.Add(2)
++				for i := 0; i < 2; i++ {
++					for _, m := range []string{"r", "w"} {
++						if m == "w" {
++							continue
++						}
++						wg.Add(1)
++						go func() {
++							defer wg.Done()
++							_ = db.Read(bg, func(ctx context.Context, q Q) error {
++								var v int
++								err := q.Row(ctx, "SELECT 1").Scan(&v)
++								gate.Done()
++								gate.Wait()
++								return err
++							})
++						}()
++					}
++				}
++				wg.Wait()
++				for i := 0; i < 3; i++ {
++					_ = db.Tx(bg, func(ctx context.Context, tx dbx.Tx[Q]) error { var v int; return tx.Q().Row(ctx, "SELECT 1").Scan(&v) })
++				}
++			}
++			try := func(kind string) string {
++				var out []string
++				for i := 0; i < 5; i++ {
++					ctx, cancel := context.WithTimeout(bg, 3*time.Second)
++					var err error
++					var v int
++					switch kind {
++					case "Read":
++						err = db.Read(ctx, func(ctx context.Context, q Q) error { return q.Row(ctx, "SELECT 1").Scan(&v) })
++					case "Write":
++						err = db.Write(ctx, func(ctx context.Context, q Q) error { _, err := q.Exec(ctx, "SELECT 1"); return err })
++					case "Tx":
++						err = db.Tx(ctx, func(ctx context.Context, tx dbx.Tx[Q]) error { return tx.Q().Row(ctx, "SELECT 1").Scan(&v) })
++					}
++					cancel()
++					if err == nil {
++						out = append(out, "ok")
++					} else {
++						out = append(out, fmt.Sprint(errs.KindOf(err)))
++					}
++				}
++				return strings.Join(out, ",")
++			}
++			for _, k := range []string{"Read", "Write", "Tx"} {
++				warm()
++				time.Sleep(1100 * time.Millisecond) // pgxpool 은 1초 넘게 쉰 연결을 핑한다
++				p.cutAll()
++				time.Sleep(100 * time.Millisecond)
++				t.Logf("유휴 1.1s 후 전부 단절 → %s 5회: %s", k, try(k))
++				warm()
++				p.cutAll()
++				time.Sleep(50 * time.Millisecond)
++				t.Logf("직후 단절 → %s 5회: %s", k, try(k))
++			}
++			if name == "mysql" {
++				p.cutAll()
++				time.Sleep(1100 * time.Millisecond)
++				for _, m := range []string{"Read", "Write"} {
++					var iso, tz, mode, coll string
++					var ro int
++					f := func(ctx context.Context, q Q) error {
++						return q.Row(ctx, "SELECT @@transaction_isolation,@@time_zone,@@transaction_read_only,@@sql_mode,@@collation_connection").Scan(&iso, &tz, &ro, &mode, &coll)
++					}
++					var err error
++					for i := 0; i < 6; i++ {
++						if m == "Read" {
++							err = db.Read(bg, f)
++						} else {
++							err = db.Tx(bg, func(ctx context.Context, tx dbx.Tx[Q]) error { return f(ctx, tx.Q()) })
++						}
++						if err == nil {
++							break
++						}
++					}
++					t.Logf("재접속 %s: iso=%s tz=%s ro=%d coll=%s sql_mode=%s err=%v", m, iso, tz, ro, coll, mode, err)
++				}
++			}
++		})
++	}
++}
+diff --git a/qa2/retry_test.go b/qa2/retry_test.go
+new file mode 100644
+index 0000000..cd70f00
+--- /dev/null
++++ b/qa2/retry_test.go
+@@ -0,0 +1,86 @@
++//go:build knownbug
++
++package qa2_test
++
++import (
++	"context"
++	"sync"
++	"sync/atomic"
++	"testing"
++	"time"
++
++	"github.com/hopegiver/malgngo-core/dbx"
++	"github.com/hopegiver/malgngo-core/errs"
++)
++
++// 직렬화 충돌을 실제로 발생시켜: 동시 read-modify-write 8개가 SERIALIZABLE 에서 몇 개 성공하는가(재시도 3회).
++func TestProbeSerializationRetry(t *testing.T) {
++	e := open(t, "pg")
++	e.ddl(t, "CREATE TABLE c(id bigint PRIMARY KEY, v int)", "INSERT INTO c VALUES(1,0)")
++	for _, n := range []int{2, 4, 8, 16} {
++		e.ddl(t, "UPDATE c SET v=0")
++		var runs, fail, ok atomic.Int32
++		kinds := sync.Map{}
++		var wg sync.WaitGroup
++		for range n {
++			wg.Add(1)
++			go func() {
++				defer wg.Done()
++				ctx, cancel := context.WithTimeout(bg, 20*time.Second)
++				defer cancel()
++				err := e.db.TxWith(ctx, dbx.TxOptions{Isolation: dbx.IsoSerializable}, func(ctx context.Context, tx dbx.Tx[Q]) error {
++					runs.Add(1)
++					var v int
++					if err := tx.Q().Row(ctx, "SELECT v FROM c WHERE id=1").Scan(&v); err != nil {
++						return err
++					}
++					time.Sleep(3 * time.Millisecond)
++					_, err := tx.Q().Exec(ctx, "UPDATE c SET v=$1 WHERE id=1", v+1)
++					return err
++				})
++				if err != nil {
++					fail.Add(1)
++					kinds.Store(errs.KindOf(err), err.Error())
++				} else {
++					ok.Add(1)
++				}
++			}()
++		}
++		wg.Wait()
++		v := e.str(t, "SELECT v::text FROM c")
++		var k []any
++		kinds.Range(func(a, b any) bool { k = append(k, a, b); return true })
++		t.Logf("동시 %d: 성공 %d 실패 %d 콜백 실행 %d 최종 v=%s %v", n, ok.Load(), fail.Load(), runs.Load(), v, k)
++	}
++}
++
++// 풀 고갈: 쓰기 풀 크기만큼의 Tx 가 안에서 바깥 ctx 로 Write 를 열면(중첩 감지 우회) 교착.
++func TestProbePoolExhaustion(t *testing.T) {
++	e := open(t, "pg") // MaxConns 8 → 쓰기 4
++	e.ddl(t, "CREATE TABLE a(id bigint)")
++	ctx, cancel := context.WithTimeout(bg, 3*time.Second)
++	defer cancel()
++	var wg, barrier sync.WaitGroup
++	barrier.Add(4)
++	var failed atomic.Int32
++	start := time.Now()
++	for range 4 {
++		wg.Add(1)
++		go func() {
++			defer wg.Done()
++			err := e.db.Tx(ctx, func(_ context.Context, tx dbx.Tx[Q]) error {
++				if _, err := tx.Q().Exec(ctx, "INSERT INTO a VALUES(1)"); err != nil {
++					return err
++				}
++				barrier.Done()
++				barrier.Wait()
++				return e.db.Write(ctx, func(c context.Context, q Q) error { _, err := q.Exec(c, "INSERT INTO a VALUES(2)"); return err })
++			})
++			if err != nil {
++				failed.Add(1)
++			}
++		}()
++	}
++	wg.Wait()
++	t.Logf("Tx 4개가 안에서 바깥 ctx 로 Write: 실패 %d/4, %v", failed.Load(), time.Since(start).Round(100*time.Millisecond))
++}
+diff --git a/qa2/tx_test.go b/qa2/tx_test.go
+new file mode 100644
+index 0000000..f5b6d0f
+--- /dev/null
++++ b/qa2/tx_test.go
+@@ -0,0 +1,213 @@
++//go:build knownbug
++
++package qa2_test
++
++import (
++	"context"
++	"runtime"
++	"testing"
++	"time"
++
++	"github.com/hopegiver/malgngo-core/dbx"
++	"github.com/hopegiver/malgngo-core/errs"
++)
++
++// H1: Tx 콜백이 실패한 문장의 에러를 삼키면 엔진마다 결과가 다른가(원자성).
++func TestProbeSwallowedError(t *testing.T) {
++	each(t, func(t *testing.T, e env) {
++		e.ddl(t, "CREATE TABLE a(id bigint PRIMARY KEY)"+e.suffix(), "INSERT INTO a VALUES(1)")
++		err := e.db.Tx(bg, func(ctx context.Context, tx dbx.Tx[Q]) error {
++			if _, err := tx.Q().Exec(ctx, "INSERT INTO a VALUES(2)"); err != nil {
++				return err
++			}
++			_, _ = tx.Q().Exec(ctx, "INSERT INTO a VALUES(1)") // 삼킴
++			_, _ = tx.Q().Exec(ctx, "INSERT INTO a VALUES(3)")
++			return nil
++		})
++		t.Logf("err=%v rows=%s", err, e.str(t, "SELECT CAST(count(*) AS CHAR(10)) FROM a"))
++	})
++}
++
++// H2: SQLite 지연 FK: COMMIT 실패 뒤 연결 상태.
++func TestProbeDeferredFKCommit(t *testing.T) {
++	each(t, func(t *testing.T, e env) {
++		if e.name == "mysql" {
++			return
++		}
++		e.ddl(t, "CREATE TABLE p(id bigint PRIMARY KEY)", "CREATE TABLE c(id bigint PRIMARY KEY, pid bigint REFERENCES p(id) DEFERRABLE INITIALLY DEFERRED)", "CREATE TABLE m(id bigint PRIMARY KEY)")
++		ctx, cancel := context.WithTimeout(bg, 5*time.Second)
++		defer cancel()
++		err := e.db.Tx(ctx, func(ctx context.Context, tx dbx.Tx[Q]) error {
++			_, err := tx.Q().Exec(ctx, "INSERT INTO c VALUES(1, 99)")
++			return err
++		})
++		t.Logf("커밋 에러: kind=%v %v", errs.KindOf(err), err)
++		for i := 2; i < 5; i++ {
++			werr := e.db.Write(ctx, func(ctx context.Context, q Q) error { _, err := q.Exec(ctx, "INSERT INTO m VALUES($1)", i); return err })
++			var n int
++			rerr := e.db.Read(ctx, func(ctx context.Context, q Q) error { return q.Row(ctx, "SELECT count(*) FROM m").Scan(&n) })
++			t.Logf("Write(%d) err=%v / Read 가 보는 행수=%d rerr=%v", i, werr, n, rerr)
++		}
++		terr := e.db.Tx(ctx, func(ctx context.Context, tx dbx.Tx[Q]) error {
++			_, err := tx.Q().Exec(ctx, "INSERT INTO m VALUES(100)")
++			return err
++		})
++		t.Logf("다음 Tx: %v", terr)
++	})
++}
++
++// H3: Goexit(t.FailNow 등) 로 콜백을 빠져나가면 트랜잭션·연결이 남는가.
++func TestProbeGoexit(t *testing.T) {
++	each(t, func(t *testing.T, e env) {
++		e.ddl(t, "CREATE TABLE a(id bigint PRIMARY KEY)"+e.suffix())
++		for i := 0; i < 5; i++ {
++			done := make(chan struct{})
++			go func() {
++				defer close(done)
++				ctx, cancel := context.WithTimeout(bg, time.Second)
++				_ = cancel // 의도: ctx 를 취소하지 않는다
++				_ = e.db.Tx(ctx, func(ctx context.Context, tx dbx.Tx[Q]) error {
++					_, _ = tx.Q().Exec(ctx, "INSERT INTO a VALUES($1)", i)
++					runtime.Goexit()
++					return nil
++				})
++			}()
++			<-done
++		}
++		time.Sleep(1500 * time.Millisecond)
++		ctx, cancel := context.WithTimeout(bg, 3*time.Second)
++		defer cancel()
++		err := e.db.Tx(ctx, func(ctx context.Context, tx dbx.Tx[Q]) error {
++			_, err := tx.Q().Exec(ctx, "INSERT INTO a VALUES(100)")
++			return err
++		})
++		t.Logf("Goexit 5회 뒤(그 ctx 기한은 지남) 새 Tx: %v", err)
++	})
++}
++
++// H3b: 기한 없는 ctx + Goexit.
++func TestProbeGoexitNoDeadline(t *testing.T) {
++	each(t, func(t *testing.T, e env) {
++		e.ddl(t, "CREATE TABLE a(id bigint PRIMARY KEY)"+e.suffix())
++		for i := 0; i < 4; i++ {
++			done := make(chan struct{})
++			go func() {
++				defer close(done)
++				c, cancel := context.WithTimeout(bg, 2*time.Second)
++				defer cancel()
++				_ = c
++				_ = e.db.Tx(bg, func(ctx context.Context, tx dbx.Tx[Q]) error {
++					cc, cn := context.WithTimeout(ctx, time.Second)
++					defer cn()
++					_, _ = tx.Q().Exec(cc, "INSERT INTO a VALUES($1)", i)
++					runtime.Goexit()
++					return nil
++				})
++			}()
++			select {
++			case <-done:
++			case <-time.After(3 * time.Second):
++				t.Logf("i=%d: Tx 가 3초 안에 시작하지 못함(풀 고갈)", i)
++				return
++			}
++		}
++		ctx, cancel := context.WithTimeout(bg, 3*time.Second)
++		defer cancel()
++		err := e.db.Tx(ctx, func(ctx context.Context, tx dbx.Tx[Q]) error {
++			_, err := tx.Q().Exec(ctx, "INSERT INTO a VALUES(100)")
++			return err
++		})
++		t.Logf("기한 없는 ctx Goexit 4회 뒤: %v", err)
++	})
++}
++
++// H4: 콜백 밖으로 q 유출 후 사용.
++func TestProbeEscapedQ(t *testing.T) {
++	each(t, func(t *testing.T, e env) {
++		e.ddl(t, "CREATE TABLE a(id bigint PRIMARY KEY)"+e.suffix())
++		for _, m := range []string{"Read", "Write-unused", "Write-used", "Tx"} {
++			func() {
++				defer func() {
++					if p := recover(); p != nil {
++						t.Logf("%s: 유출 q 사용 -> PANIC: %v", m, p)
++					}
++				}()
++				var leaked Q
++				var lctx context.Context
++				switch m {
++				case "Read":
++					_ = e.db.Read(bg, func(ctx context.Context, q Q) error { leaked, lctx = q, ctx; return nil })
++				case "Write-unused":
++					_ = e.db.Write(bg, func(ctx context.Context, q Q) error { leaked, lctx = q, ctx; return nil })
++				case "Write-used":
++					_ = e.db.Write(bg, func(ctx context.Context, q Q) error {
++						leaked, lctx = q, ctx
++						_, err := q.Exec(ctx, "INSERT INTO a VALUES(10)")
++						return err
++					})
++				case "Tx":
++					_ = e.db.Tx(bg, func(ctx context.Context, tx dbx.Tx[Q]) error { leaked, lctx = tx.Q(), ctx; return nil })
++				}
++				_, err := leaked.Exec(lctx, "INSERT INTO a VALUES($1)", len(m))
++				t.Logf("%s: 유출 q 쓰기 err=%v", m, err)
++			}()
++		}
++	})
++}
++
++// H5: 고루틴 병행(Read·Tx 안에서 같은 q 를 동시에).
++func TestProbeConcurrentQ(t *testing.T) {
++	each(t, func(t *testing.T, e env) {
++		for _, m := range []string{"Read", "Tx"} {
++			run := func(ctx context.Context, q Q) error {
++				ch := make(chan error, 8)
++				for i := 0; i < 8; i++ {
++					go func() {
++						var v int
++						ch <- q.Row(ctx, "SELECT 1").Scan(&v)
++					}()
++				}
++				var first error
++				bad := 0
++				for i := 0; i < 8; i++ {
++					if err := <-ch; err != nil {
++						bad++
++						first = err
++					}
++				}
++				t.Logf("%s: 병행 8건 중 실패 %d (%v)", m, bad, first)
++				return nil
++			}
++			var err error
++			if m == "Read" {
++				err = e.db.Read(bg, run)
++			} else {
++				err = e.db.Tx(bg, func(ctx context.Context, tx dbx.Tx[Q]) error { return run(ctx, tx.Q()) })
++			}
++			t.Logf("%s 경계: %v", m, err)
++		}
++	})
++}
++
++// H6: 바깥 ctx 로 중첩하면 감지를 피한다.
++func TestProbeNestedOuterCtx(t *testing.T) {
++	each(t, func(t *testing.T, e env) {
++		e.ddl(t, "CREATE TABLE a(id bigint PRIMARY KEY)"+e.suffix())
++		outer, cancel := context.WithTimeout(bg, 3*time.Second)
++		defer cancel()
++		var inner error
++		start := time.Now()
++		err := e.db.Tx(outer, func(ctx context.Context, tx dbx.Tx[Q]) error {
++			if _, err := tx.Q().Exec(ctx, "INSERT INTO a VALUES(1)"); err != nil {
++				return err
++			}
++			inner = e.db.Write(outer, func(ctx context.Context, q Q) error { _, err := q.Exec(ctx, "INSERT INTO a VALUES(2)"); return err })
++			return errs.New(errs.Invalid, "롤백")
++		})
++		c, cn := context.WithTimeout(bg, 3*time.Second)
++		defer cn()
++		var n int
++		_ = e.db.Read(c, func(ctx context.Context, q Q) error { return q.Row(ctx, "SELECT count(*) FROM a").Scan(&n) })
++		t.Logf("outer=%v inner=%v 남은행=%d 소요=%v", err, inner, n, time.Since(start).Round(time.Millisecond))
++	})
++}
+diff --git a/route/internal/engine/qa2_zone_bench_test.go b/route/internal/engine/qa2_zone_bench_test.go
+new file mode 100644
+index 0000000..ce20cae
+--- /dev/null
++++ b/route/internal/engine/qa2_zone_bench_test.go
+@@ -0,0 +1,93 @@
++//go:build knownbug
++
++package engine
++
++import (
++	"encoding/json"
++	"fmt"
++	"reflect"
++	"testing"
++	"time"
++)
++
++type qa2Item struct {
++	ID      int64      `json:"id"`
++	Title   string     `json:"title"`
++	Note    string     `json:"note"`
++	Done    bool       `json:"done"`
++	Created time.Time  `json:"created"`
++	Updated time.Time  `json:"updated"`
++	Due     *time.Time `json:"due"`
++	Tags    []string   `json:"tags"`
++}
++type qa2Plain struct {
++	ID    int64  `json:"id"`
++	Title string `json:"title"`
++	Note  string `json:"note"`
++	Done  bool   `json:"done"`
++}
++type qa2List struct {
++	Items []qa2Item `json:"items"`
++}
++type qa2PlainList struct {
++	Items []qa2Plain `json:"items"`
++}
++
++// BenchmarkQA2Normalize: 같은 응답을 marshal 만 / 정규화+marshal 로 비교한다. EngineAPI 가 바뀌면 여기만 고친다.
++func BenchmarkQA2Normalize(b *testing.B) {
++	loc, err := time.LoadLocation("Asia/Seoul")
++	if err != nil {
++		b.Fatal(err)
++	}
++	for _, n := range []int{20, 100, 1000, 10000} {
++		l := qa2List{Items: make([]qa2Item, n)}
++		pl := qa2PlainList{Items: make([]qa2Plain, n)}
++		at := time.Date(2026, 3, 1, 9, 0, 0, 123456000, time.UTC)
++		for i := range l.Items {
++			d := at.Add(time.Hour)
++			l.Items[i] = qa2Item{ID: int64(i), Title: "메모 제목 예시", Note: "본문 내용이 어느 정도 길이로 들어갑니다. 0123456789", Created: at, Updated: at, Due: &d, Tags: []string{"a", "b"}}
++			pl.Items[i] = qa2Plain{ID: int64(i), Title: "메모 제목 예시", Note: "본문"}
++		}
++		for name, v := range map[string]any{"withTimes": l, "plainSliceOnly": pl} {
++			b.Run(fmt.Sprintf("%s/n%d/marshal", name, n), func(b *testing.B) {
++				b.ReportAllocs()
++				for range b.N {
++					if _, err := json.Marshal(v); err != nil {
++						b.Fatal(err)
++					}
++				}
++			})
++			b.Run(fmt.Sprintf("%s/n%d/normalize+marshal", name, n), func(b *testing.B) {
++				b.ReportAllocs()
++				for range b.N {
++					nz := &normalizer{loc: loc}
++					out := nz.value(reflect.ValueOf(v)).Interface()
++					if _, err := json.Marshal(out); err != nil {
++						b.Fatal(err)
++					}
++				}
++			})
++			b.Run(fmt.Sprintf("%s/n%d/normalizeOnly", name, n), func(b *testing.B) {
++				b.ReportAllocs()
++				for range b.N {
++					nz := &normalizer{loc: loc}
++					_ = nz.value(reflect.ValueOf(v))
++				}
++			})
++		}
++	}
++}
++
++// QA2-24: 정상 범위의 시각 하나를 바꾸는 데 후보(FixedZone 2개)를 미리 만들지 않아야 한다.
++func TestKnownBugQA224_DisplayTimeAllocs(t *testing.T) {
++	loc, err := time.LoadLocation("Asia/Seoul")
++	if err != nil {
++		t.Fatal(err)
++	}
++	at := time.Date(2026, 3, 1, 9, 0, 0, 0, time.UTC)
++	var sink time.Time
++	if n := testing.AllocsPerRun(200, func() { sink, _ = displayTime(at, loc) }); n > 0 {
++		t.Errorf("시각 1건당 할당 %.0f회(기대 0)", n)
++	}
++	_ = sink
++}
+-- 
+2.50.1 (Apple Git-155)
+
