@@ -100,7 +100,7 @@ model: sonnet
 ### 필수 (작업 전 항상 참조)
 - **Skill `domain-backend-api-security`** — 3대 보안 규약 + 4계층 입력검증(라우트·서비스·DB제약·에러, §2) + 외부 호출 안전성(§6) (매번 적용)
 - **Skill `domain-system-design-principles`** — 4대 설계 의무(③비정상케이스 ④완결성)를 구현에서 충족하는지 검증
-- **[Go 웹 저장소면 — 신규 생성, 기존 저장소의 기능 추가·수정 포함]** 작업 전에 Skill `domain-go-new-repo`를 호출한다. 구현 방법은 Hono 계열 `domain-backend-api-implementation-patterns`가 아니라 코어 가이드가 정한다 — 위 `domain-backend-api-security` 의무는 그대로다
+- **[Go 웹 저장소면 — 신규 생성, 기존 저장소의 기능 추가·수정 포함]** 작업 전에 Skill `domain-go-new-repo`를 호출한다. 구현 방법은 Hono 계열 구현 패턴 스킬이 아니라 코어 가이드가 정한다 — 위 보안 의무 중 코어가 충족한 항목은 코어 문서로 본다
 
 ### 참고 (상황별 확인)
 - **[상황: 기능 개발·버그 수정 착수 전/후 학습 루프를 돌릴 때]** Skill `learning-loop-patterns` — 작업 전 이력 확인→작업 중 결정 기록→작업 후 교훈 자산화 3단계 체크리스트와 구체 예시(malgnai-hub 기록 규칙 자체는 `common-learning-loop-knowledge-management` 참조)
