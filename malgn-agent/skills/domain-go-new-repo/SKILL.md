@@ -1,83 +1,34 @@
 ---
 name: domain-go-new-repo
-description: 맑은소프트 AI-first Go 웹개발 표준의 색인 — 서비스형(PostgreSQL·malgn-go)/장비형(SQLite) 판정, 부트스트랩·이행 체크리스트, knowledge/go-web 지도. architect·backend-dev·devops가 Go 웹 저장소를 새로 만들거나(go.mod 없음) 기존(go.mod 있음)을 이행할 때 사용한다. 개별 작업은 domain-go-route-api·domain-go-schema-change·domain-go-gates·domain-go-ops.
+description: 맑은소프트 Go 웹개발 진입 라우터 — 워크스페이스에 malgngo-core가 있을 때만 쓴다(없으면 알리고 멈춤). 코어 트랙(코어 프로젝트·새 저장소 → 코어 가이드)/기존 저장소 트랙(코어 미사용 malgn-go 서비스형·장비형 SQLite) 판정. architect·backend-dev·devops·qa-engineer·security가 Go 웹 저장소를 만들거나 고치기 전에 사용한다.
 ---
 
-# Go 웹 저장소 부트스트랩 (색인)
+# Go 웹 저장소 — 진입 라우터
 
-**원칙(AIF)**: 규칙은 AI에게 부탁하지 않고 검사기에 둔다 — 어기면 빌드·테스트·기동이 실패하고 메시지가 `— 대신: …`으로 고칠 방향을 준다(AIF-01). 누락은 구조로 막고(AIF-03), 실행 안 한 검사는 통과가 아니다(AIF-05).
+이 스킬은 판정만 한다. 판정이 끝나면 해당 트랙 파일 하나를 Read하고 그 파일을 따른다. 라우터만 보고 진행하지 않는다.
 
-**이 스킬은 색인이다 — 규칙 본문(이유·선례·예외)은 knowledge에만 있다. 시작 전에 `principles.md`(표시·태그의 뜻)와 아래 지도의 작업 유형 행 파일을 1개 이상 Read한다(색인만 보고 진행 금지).** 기존 저장소 기능 추가·수정이면 이어서 `domain-go-route-api`·`domain-go-schema-change`·`domain-go-gates`·`domain-go-ops` 중 해당 스킬을 연다.
+- 코어 트랙 파일: `${CLAUDE_PLUGIN_ROOT}/skills/domain-go-new-repo/core-track.md`
+- 기존 저장소 트랙 파일: `${CLAUDE_PLUGIN_ROOT}/skills/domain-go-new-repo/legacy-index.md` — 이 파일의 knowledge 지도가 가리키는 문서는 `${CLAUDE_PLUGIN_ROOT}/knowledge/go-web/` 폴더에 있다(기존 저장소 트랙에서만 연다).
 
-## go-web knowledge 지도 (`${CLAUDE_PLUGIN_ROOT}/knowledge/go-web/`)
+## 0. 코어 가용성 게이트 (맨 먼저, 모든 Go 작업에)
 
-| 작업 유형 | Read |
-|---|---|
-| 표기·AIF·기본 결정·미결·malgn-go 공백 | `principles.md` |
-| 구조·계층·import 경계·크기 | `structure.md` |
-| 쿼리·Tx·테넌트 격리·마이그레이션 | `db-migrations.md` |
-| 라우트 등록·OpenAPI 계약·에러 봉투·입력 검증 | `api-contract.md` |
-| 인증·세션·권한·IDOR·시크릿·감사 | `security.md` |
-| 테스트·매트릭스·자기시험·게이트·실기 증빙 | `testing-gates.md` |
-| 타임아웃·종료·멱등·헬스·설정·로그·배포·백업 | `ops.md` |
-| 슬라이스·완료 조건·리뷰·워크트리·문서 예산 | `ai-workflow.md` |
+Go 스킬(`domain-go-*` 전부)은 **같은 워크스페이스에 malgngo-core clone이 있을 때만** 쓴다.
 
-## 절차
-1. **형태를 판정한다.** PostgreSQL·malgn-go 서비스(멀티테넌트 포함)면 **서비스형**, 장비용 SQLite 단일 테넌트면 **장비형**이다. 두 형태의 규칙을 섞지 않는다. 어느 형태에도 맞지 않으면(CLI·라이브러리·외부 오픈소스) 적용하지 않고 그렇게 보고한다.
-2. `CLAUDE.md` 첫 줄에(새 저장소·이행 저장소 공통) Go 표준 스킬 포인터 한 줄을 둔다(모든 세션이 표준을 찾게 한다). 예: `형태: 서비스형(mode=single) · Go 표준: Skill domain-go-new-repo(작업별 domain-go-*)` — 서비스형이면 malgn-go 모드를 값으로 적는다(GO-DB-09).
-3. 체크리스트는 `[공통]` + 해당 형태만 돌고, 걸린 항목은 지도의 knowledge를 Read한다.
-4. `(제안)`(체크리스트의 `(제안, 외부)` 포함)은 확정 규칙이 아니다 — `CLAUDE.md`에 채택을 선언한 것만 건다. `(외부)` 단독은 출처 표지라 규칙은 필수다(예: GO-WF-02). `(규율 — 강제 후보: …)`는 규칙이 필수이고 검사기만 후보다. `(미결 N)`은 임시값임을 적고 적용한다.
-5. 보고에는 실행한 검사와 **못 한 검사를 나눠** 적는다(GO-WF-02).
+1. 작업 대상 저장소 루트의 이웃에 `malgngo-core/docs/guide/README.md`가 있는지 실물로 확인한다 — 프로젝트 루트에서 `test -f ../malgngo-core/docs/guide/README.md`. 새 프로젝트라 폴더가 아직 없으면 만들 폴더의 부모 기준으로 본다. 작업 대상이 malgngo-core 자신이면 그 저장소 안에 같은 가이드 지도가 있는지로 확인한다.
+2. **없으면 멈춘다.** Go 표준을 적용하지 않고 사용자에게 "malgngo-core가 이 워크스페이스에 없어 Go 스킬을 쓸 수 없다"고 알린다. 코어 가이드를 기억이나 이 플러그인 내용으로 다시 만들어 내지 않고, 기존 저장소 트랙이나 다른 표준으로 되돌아가 진행하지도 않는다. clone 위치를 모르면 PM이나 사용자에게 확인한다.
+3. 있으면 아래 트랙 판정으로 간다.
 
-## 형태별 지도
-| 영역 | 공통 코어 | 서비스형 추가 | 장비형 추가 |
-|---|---|---|---|
-| 구조 | 3단, import 경계 테스트 | malgn-go 태그 require | 신뢰 경계별 바이너리 |
-| DB | Tx 관문 1개, 실DB 테스트 | sqlc+pgx, `malgn check`, 모드별 격리 | 쓰기 1연결 IMMEDIATE, pragma 되읽기 |
-| 마이그레이션 | 전진 전용, sha256, 드리프트 기동 거부 | advisory lock, too-new 거부는 공백 | serve는 검증만, too-new 거부, 적용 전 백업 |
-| 계약 | OpenAPI 대조 P0 | TS 생성 P1 | TS 수기 + 계약 테스트 |
-| 보안 | 등록 panic, 공개 경로 집합, 매트릭스, 헤더·세션·MFA | IDOR 매트릭스 | 파일 권한 거부, dev 심볼 검사 |
-| 게이트 | 원격·로컬 같은 명령, 결과 메타 | PG 컨테이너 | x86 실기 증빙 |
+## 1. 트랙 판정 (실물로 확인)
 
-## 신규 저장소 체크리스트
-**[공통]**
-- [ ] 툴체인을 고정한다(GO-ST-09). DI 컨테이너 없이 필드 주입한다(GO-ST-08).
-- [ ] 3단 디렉터리를 만든다 (미결 5)(GO-ST-01~03).
-- [ ] 연결 소유 검사(GO-ST-05)와 검사기 자기시험(GO-TST-10)을 둔다.
-- [ ] 의존 허용 목록 (제안)(GO-ST-06) · `package main`은 `cmd/` 아래만 (제안)(GO-ST-04) · 크기 상한 (제안, 외부)(GO-ST-07).
-- [ ] 라우트 등록 헬퍼를 만들고, 정책 인자가 없으면 panic하게 한다(GO-API-01·02).
-- [ ] 전역 게이트와 공개 경로 정확 집합 테스트를 둔다(GO-SEC-01).
-- [ ] 세션 회전과 idle/absolute 만료를 적용한다(GO-SEC-03·04).
-- [ ] CSRF 방어·보안 헤더·CORS 미발행·관리자 MFA를 적용한다(GO-SEC-05~08).
-- [ ] 에러 봉투를 하나로 쓴다 (미결 2)(GO-API-06·07). 엄격 디코드를 적용한다(GO-API-10·11).
-- [ ] `api/openapi.yaml`과 양방향 대조 테스트를 둔다(GO-API-03·04).
-- [ ] 역할×경로 매트릭스를 둔다(GO-TST-08).
-- [ ] Tx 관문을 둔다(GO-DB-05). Tx 안 외부 호출 금지를 지킨다(GO-DB-07, 강제는 부분적).
-- [ ] 감사 로그는 append-only로 두고, 같은 tx에 기록하고, 보존 guard를 건다(GO-SEC-18~20).
-- [ ] 마이그레이션 러너를 둔다(GO-DB-14). 번호는 연번으로 한다 (미결 1)(GO-DB-12).
-- [ ] 타임아웃 계층과 종료 절차를 적용한다(GO-OPS-01~03). 로그 규칙을 따른다(GO-OPS-11).
-- [ ] 실DB 테스트를 skip 0으로 돌린다(GO-TST-01~04).
-- [ ] `make gate`와 결과 메타를 둔다(GO-TST-12·14).
-- [ ] 규칙 한 줄 형식의 `CLAUDE.md`와 `STATUS.md`를 둔다(GO-WF-07). 구조 수치는 적지 않는다(GO-WF-08).
-- [ ] 구조 검사 래칫·예외 절차 (제안, 외부)(GO-TST-17·18) · 모듈 README와 `docs/modules.md` (제안, 외부)(GO-WF-09).
-- [ ] 첫 라우트 전에 Skill `domain-go-route-api`의 "체크리스트 — 보안"을 전부 돈다(GO-SEC-02·11·12·15·16·17·21).
-- [ ] 백업·복구 시험 (제안)(GO-OPS-13) — 채택하지 않으면 "백업·복구 공백"을 남은 위험으로 보고한다.
-- [ ] 워크트리는 저장소 안 `.claude/worktrees/`에 트랙당 하나(GO-WF-06). 새 사실은 먼저 검사로 표현한다(GO-WF-10).
+| 조건 | 트랙 | Read |
+|---|---|---|
+| 작업 대상이 malgngo-core나 malgngo-sample 자체(코어 개발) | 이 스킬의 트랙이 아니라 그 저장소의 `CLAUDE.md`를 따른다 | — |
+| `go.work`·`go.mod`·프로젝트 `CLAUDE.md` 중 하나라도 malgngo-core를 가리킨다 | 코어 | `core-track.md` |
+| go.mod가 없는 새 Go 웹 백엔드 | 코어(기본). 요구가 코어 밖이면 `core-track.md` §3 | `core-track.md` |
+| malgngo-core를 쓰지 않는 기존 저장소(malgn-go를 require하는 서비스형, 장비형 SQLite), 또는 사용자가 코어를 쓰지 않기로 명시 결정한 새 저장소 | 기존 저장소 | `legacy-index.md` → 작업별 `domain-go-*`·go-web knowledge |
+| 기존 저장소를 코어로 옮기려는 요청 | 코어에 이전 절차가 없다 — 사용자 판단으로 올린다. 반쯤만 옮기지 않는다 | — |
+| Go 웹이 아님(CLI·라이브러리·외부 오픈소스) | 적용하지 않고 그렇게 보고한다 | — |
 
-**[서비스]**
-- [ ] malgn-go를 태그 버전으로 require하고, 모드를 CLAUDE.md에 값으로 적는다(GO-DB-09).
-- [ ] `malgn check`와 sqlc diff 게이트를 둔다(GO-DB-01). 쿼리는 sqlc + pgx만 — sqlx·ORM·런타임 SQL 로더 금지.
-- [ ] schema·multi 모드라면 접속 역할 검증을 둔다 (제안)(GO-DB-10). IDOR 매트릭스를 둔다(GO-TST-09).
-- [ ] 속도 제한 방식을 선언한다 (제안)(GO-OPS-08).
-
-**[장비]**
-- [ ] 바이너리는 신뢰 경계(OS 사용자·권한)마다 나눌 수 있다 — 나눴으면 바이너리별 import·링크 금지 검사를 둔다(GO-ST-02).
-- [ ] SQLite 연결 규칙을 적용한다(GO-DB-11).
-- [ ] serve는 검증만 하게 하고, 적용 주체를 정하고, 적용 전에 백업한다(GO-DB-13).
-- [ ] dev 인증 심볼 검사를 둔다(GO-SEC-09). x86 실기 증빙을 남긴다(GO-TST-15).
-
-## 기존 저장소 이행
-검사는 래칫으로 들인다 (제안, 외부)(GO-TST-17) — 현재 위반은 기준선, 새로 생기거나 늘어난 위반만 FAIL. 아래는 권고 순서이고 표시는 원 규칙을 따른다.
-- **P0**: 등록 panic(GO-API-01) · 공개 경로 정확 집합(GO-SEC-01) · 역할×경로 매트릭스(GO-TST-08) · skip 0(GO-TST-03) · 단일 게이트 명령 (미결 4)(GO-TST-12) · 핸들러 SQL을 저장 계층으로 (미결 5)(GO-ST-03) · 문자열 `Contains` 에러 매핑 제거(GO-API-06) · CLAUDE.md 규칙 한 줄화·구조 수치 제거(GO-WF-07·08) · CLAUDE.md 첫 줄 표준 포인터(예: `Go 표준: Skill domain-go-new-repo`).
-- **P1**: import 경계, 검사기 자기시험, 서버 타임아웃, 감사 append-only, Clock 주입, 보안 헤더·세션 만료, 단일 패키지 → `cmd/` + 도메인 분할, 에러 봉투 형식(미결 2).
-- **P2**: TS 생성, 출시 심볼 검사, 문서 수치 대조, 202 job·If-Match.
+- 판정 근거(어느 파일의 어느 줄을 봤는가)를 보고에 한 줄 적는다.
+- 두 트랙의 규칙을 섞지 않는다. 코어 트랙에서는 GO-* 체크리스트와 go-web knowledge를 열지 않고, 기존 저장소 트랙에서는 코어 트랙의 절차(새 프로젝트 스크립트, 코어 가이드)를 강요하지 않는다.
+- 두 트랙 모두 보고는 실행한 검사와 못 한 검사를 나눠 적는다(claimed/verified — 정본: Skill `common-verifiable-output-and-honesty`).

@@ -1,9 +1,11 @@
 ---
 name: domain-go-ops
-description: 맑은소프트 Go 웹 저장소(서비스형·장비형)의 운영 안정성 규칙(GO-OPS-*) 체크리스트 — 서버 타임아웃, 외부 호출·긴 작업의 타임아웃·워커 분리, 종료 순서, 멱등·재시도, 큐 lease, 헬스, 기동 설정 검증, slog 로그, 배포·롤백·릴리스·백업. devops가 Go 서비스·장비 배포와 운영·관측 설정을 구성할 때, backend-dev가 서버·워커·재시도 코드를 쓸 때, architect가 운영 요구를 설계할 때 사용한다.
+description: malgngo-core를 쓰지 않는 기존 Go 웹 저장소의 운영 안정성 체크리스트(GO-OPS-*) — 타임아웃, 워커 분리, 종료 순서, 멱등·재시도, 헬스, 설정 검증, 로그, 배포·롤백·백업. 워크스페이스에 malgngo-core가 있을 때만 쓰며, domain-go-new-repo가 기존 저장소 트랙으로 판정한 뒤 devops·backend-dev·architect가 사용한다.
 ---
 
 # Go 운영·안정성 작업
+
+**전제**: 같은 워크스페이스에 malgngo-core가 있을 때만 쓴다 — 먼저 Skill `domain-go-new-repo`의 코어 가용성 게이트와 트랙 판정을 거친다(없으면 Go 스킬을 쓰지 않고 알리고 멈춘다). 이 스킬은 **기존 저장소 트랙 전용**이다: malgngo-core 프로젝트면 이 스킬을 따르지 않고 `domain-go-new-repo`의 `core-track.md`를 따른다.
 
 **원칙(AIF)**: 설정 오류·의존 nil·스키마 드리프트면 기동을 거부한다(AIF-07). 한계값은 값마다 정본 한 곳(`limits.go`)에 두고, 여러 곳이면 대조 테스트로 묶는다(AIF-06).
 
@@ -14,7 +16,7 @@ description: 맑은소프트 Go 웹 저장소(서비스형·장비형)의 운영
 - malgn-go 공백(서버 타임아웃·러너 too-new·버전 태그)을 확인할 때 → `${CLAUDE_PLUGIN_ROOT}/knowledge/go-web/principles.md`
 - 배포 시 마이그레이션 적용 경로·러너 거부 조건을 볼 때 → `${CLAUDE_PLUGIN_ROOT}/knowledge/go-web/db-migrations.md`
 - 배포 스크립트 변경의 실기 증빙·게이트 메타를 볼 때 → `${CLAUDE_PLUGIN_ROOT}/knowledge/go-web/testing-gates.md`
-- 그 밖의 작업 유형은 Skill `domain-go-new-repo`의 "go-web knowledge 지도"를 본다. 컨테이너 하드닝·CI/CD 일반론은 Skill `domain-devops-deployment-patterns`, 배포 착수 전 로컬 검증은 Skill `domain-pre-deployment-verification-gate`.
+- 그 밖의 작업 유형은 Skill `domain-go-new-repo`의 `legacy-index.md` "go-web knowledge 지도"를 본다. 컨테이너 하드닝·CI/CD 일반론은 Skill `domain-devops-deployment-patterns`, 배포 착수 전 로컬 검증은 Skill `domain-pre-deployment-verification-gate`.
 
 ## 절차
 1. 형태를 확인한다 — 서비스형 배포 단계와 장비형 릴리스 규칙(GO-OPS-12)이 다르다.

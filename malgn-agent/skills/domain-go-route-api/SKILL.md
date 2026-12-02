@@ -1,9 +1,11 @@
 ---
 name: domain-go-route-api
-description: 맑은소프트 Go 웹 저장소의 라우트·API 계약·보안 규칙(GO-API-*·GO-SEC-*) 체크리스트 — 정책 필수 라우트 등록, OpenAPI 대조, 에러 봉투, 입력 검증, 인증·세션·인가 정책·시크릿·감사. backend-dev가 Go 엔드포인트·핸들러·인증을 추가하거나 고칠 때, architect가 API 계약을 설계할 때, security가 Go 라우트를 점검할 때 사용한다. 스택 무관 원론은 domain-backend-api-security.
+description: malgngo-core를 쓰지 않는 기존 Go 웹 저장소의 라우트·API 계약·보안 체크리스트(GO-API-*·GO-SEC-*) — 라우트 등록, OpenAPI 대조, 에러 봉투, 입력 검증, 인증·세션·인가·시크릿·감사. 워크스페이스에 malgngo-core가 있을 때만 쓰며, domain-go-new-repo가 기존 저장소 트랙으로 판정한 뒤 backend-dev·architect·security가 사용한다.
 ---
 
 # Go 라우트·API·보안 작업
+
+**전제**: 같은 워크스페이스에 malgngo-core가 있을 때만 쓴다 — 먼저 Skill `domain-go-new-repo`의 코어 가용성 게이트와 트랙 판정을 거친다(없으면 Go 스킬을 쓰지 않고 알리고 멈춘다). 이 스킬은 **기존 저장소 트랙 전용**이다: malgngo-core 프로젝트면 이 스킬을 따르지 않고 `domain-go-new-repo`의 `core-track.md`를 따른다.
 
 **원칙(AIF)**: 기능을 끼울 자리는 라우트 표 한 곳이다(AIF-02). 정책 인자 없이 등록하는 경로를 두지 않고, 비면 기동 시 panic한다(AIF-03). 인증 백엔드·재인가 조회가 불확실하면 거부한다(AIF-07).
 
@@ -15,7 +17,7 @@ description: 맑은소프트 Go 웹 저장소의 라우트·API 계약·보안 �
 - 표기를 모르거나 malgn-go 공백(등록 헬퍼·구조화 에러 부재)을 확인할 때 → `${CLAUDE_PLUGIN_ROOT}/knowledge/go-web/principles.md`
 - 매트릭스·IDOR 테스트를 쓸 때 → `${CLAUDE_PLUGIN_ROOT}/knowledge/go-web/testing-gates.md`
 - 쓰기 관문·Tx가 함께 바뀌면 → `${CLAUDE_PLUGIN_ROOT}/knowledge/go-web/db-migrations.md`
-- 그 밖의 작업 유형(구조·운영·작업 절차)은 Skill `domain-go-new-repo`의 "go-web knowledge 지도"를 본다.
+- 그 밖의 작업 유형(구조·운영·작업 절차)은 Skill `domain-go-new-repo`의 `legacy-index.md` "go-web knowledge 지도"를 본다.
 
 ## 절차
 1. 저장소 형태(서비스형/장비형)와 malgn-go 모드를 저장소 `CLAUDE.md`에서 확인한다. 태그가 다른 형태의 규칙은 적용하지 않는다.

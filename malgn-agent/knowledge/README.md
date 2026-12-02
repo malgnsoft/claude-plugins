@@ -14,7 +14,7 @@
 | `design/` | ux-designer, visual-designer, security(마스킹 기준만) | UX 설계, HTML 브랜드 스타일가이드, 퍼블리싱 스타일가이드 템플릿, 화면 개인정보 마스킹 기준 |
 | `architecture/` | architect | 시스템 설계 패턴, API 설계 |
 | `backend/` | backend-dev | Hono/D1 구현 패턴, DAO |
-| `go-web/` | backend-dev, architect, security, qa-engineer, devops | 맑은소프트 AI-first Go 웹개발 표준 규칙 정본(GO-* 규칙 ID·강제 표시·서비스형/장비형 태그). 진입은 `skills/domain-go-new-repo`(색인) 등 `domain-go-*` 스킬 5종 |
+| `go-web/` | backend-dev, architect, security, qa-engineer, devops | malgngo-core를 쓰지 않는 기존 Go 웹 저장소의 규칙 정본(GO-* 규칙 ID·강제 표시·서비스형/장비형 태그). 워크스페이스에 malgngo-core가 있을 때만 쓰고, 진입은 `skills/domain-go-new-repo`(게이트·트랙 판정). malgngo-core 프로젝트는 코어 가이드가 정본이라 이 폴더를 쓰지 않는다 |
 | `frontend/` | frontend-dev | vue-zero 패턴, Bootstrap 5 |
 | `quality/` | qa-engineer | 테스트 설계, Vitest 패턴 |
 | `review/` | reviewer | 발산형 페르소나 배경, 다차수 검증 심화 패턴 |
@@ -81,8 +81,8 @@
 - `search-strategy-vector-vs-fulltext.md` — 벡터 검색 vs Full-text 검색 선택 기준(한글/다국어 쿼리 시 임베딩 모델 언어지원 전제조건, 하이브리드 지향, 데이터규모별 인덱스 재평가), kb-draft 375건 POC 실측 근거
 
 ### go-web/
-(맑은소프트 AI-first Go 웹개발 표준의 규칙 정본. 체크리스트·트리거는 스킬이 맡는다 — 색인 `skills/domain-go-new-repo`, 작업별 `skills/domain-go-route-api`·`domain-go-schema-change`·`domain-go-gates`·`domain-go-ops`)
-- `principles.md` — 표기(강제/규율/제안·미결·외부 표지, `[공통]/[서비스]/[장비]` 태그), 채택된 기본 결정, 미결 표, AIF-01~09 원칙, malgn-go 현재 공백·검사기 후보
+(malgngo-core를 쓰지 않는 기존 Go 웹 저장소의 규칙 정본. 체크리스트·트리거는 스킬이 맡는다 — 라우터 `skills/domain-go-new-repo`(코어 가용성 게이트 → 코어 트랙 `core-track.md` / 기존 저장소 트랙 `legacy-index.md`), 작업별 `skills/domain-go-route-api`·`domain-go-schema-change`·`domain-go-gates`·`domain-go-ops`. malgngo-core 프로젝트의 진입은 코어 트랙이고 이 폴더를 읽지 않는다)
+- `principles.md` — 표기(강제/규율/제안·미결·외부 표지, `[공통]/[서비스]/[장비]` 태그), 채택된 기본 결정, 미결 표, AIF-01~09 원칙, malgn-go 현재 공백
 - `structure.md` — GO-ST: 디렉터리·명칭, handler→service→저장소 3단, DB 연결 소유(R-DB-DRIVER), 의존 허용 목록, 크기·복잡도, 조립·버전 고정
 - `db-migrations.md` — GO-DB: sqlc + pgx(확정)·장비형 database/sql, 쓰기 관문·Tx 안 외부 호출 금지, malgn-go 모드별 테넌트 격리, SQLite 연결 규칙, 마이그레이션 러너·동결
 - `api-contract.md` — GO-API: 정책 필수 라우트 등록, OpenAPI↔라우트 양방향 대조, 에러 봉투, 입력 검증 4단계, ETag/If-Match, Nuxt 계약 동기화

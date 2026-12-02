@@ -1,9 +1,11 @@
 ---
 name: domain-go-schema-change
-description: 맑은소프트 Go 웹 저장소의 쿼리·트랜잭션·테넌트 격리·마이그레이션 규칙(GO-DB-*) 체크리스트 — 서비스형 sqlc + pgx와 malgn-go 모드별 격리, 장비형 SQLite 연결 규칙, 쓰기 관문·Tx 안 외부 호출 금지·러너. backend-dev가 Go 쿼리·스키마·마이그레이션을 추가하거나 고칠 때, architect가 데이터 계층을 설계할 때, reviewer가 마이그레이션을 점검할 때 사용한다.
+description: malgngo-core를 쓰지 않는 기존 Go 웹 저장소의 쿼리·트랜잭션·테넌트 격리·마이그레이션 체크리스트(GO-DB-*) — 서비스형 sqlc + pgx·malgn-go 모드별 격리, 장비형 SQLite. 워크스페이스에 malgngo-core가 있을 때만 쓰며, domain-go-new-repo가 기존 저장소 트랙으로 판정한 뒤 backend-dev·architect·reviewer가 사용한다.
 ---
 
 # Go 쿼리·트랜잭션·마이그레이션 작업
+
+**전제**: 같은 워크스페이스에 malgngo-core가 있을 때만 쓴다 — 먼저 Skill `domain-go-new-repo`의 코어 가용성 게이트와 트랙 판정을 거친다(없으면 Go 스킬을 쓰지 않고 알리고 멈춘다). 이 스킬은 **기존 저장소 트랙 전용**이다: malgngo-core 프로젝트면 이 스킬을 따르지 않고 `domain-go-new-repo`의 `core-track.md`를 따른다.
 
 **원칙(AIF)**: 쓰기는 관문 함수 하나를 지난다(AIF-02). 테넌트 없음·스키마 드리프트면 닫힌 쪽으로 거부한다(AIF-07). 시각·순번·불변량은 DB가 정본이다 — CHECK·트리거·GRANT로 지킨다(AIF-09).
 
@@ -15,7 +17,7 @@ description: 맑은소프트 Go 웹 저장소의 쿼리·트랜잭션·테넌트
 - 감사 로그·재인가가 함께 바뀌면 → `${CLAUDE_PLUGIN_ROOT}/knowledge/go-web/security.md`
 - 실DB 테스트·동결 테스트를 쓸 때 → `${CLAUDE_PLUGIN_ROOT}/knowledge/go-web/testing-gates.md`
 - 미결 1·3과 malgn-go 러너 공백을 확인할 때 → `${CLAUDE_PLUGIN_ROOT}/knowledge/go-web/principles.md`
-- 그 밖의 작업 유형은 Skill `domain-go-new-repo`의 "go-web knowledge 지도"를 본다.
+- 그 밖의 작업 유형은 Skill `domain-go-new-repo`의 `legacy-index.md` "go-web knowledge 지도"를 본다.
 
 ## 절차
 1. **형태부터 가른다.** 서비스형(PostgreSQL·malgn-go)이면 [서비스] 항목, 장비형(SQLite 단일 테넌트)이면 [장비] 항목만 쓴다. 서비스형에 `database/sql`을 들이면 R-DB-DRIVER가 FAIL이다. 장비형은 tenant·PG 패키지를 들이지 않고(GO-DB-11), sqlite 드라이버 import는 저장 패키지에만 둔다(GO-ST-05) — 둘 다 규율이며, 저장소에 import 검사가 있을 때만 FAIL로 잡힌다.

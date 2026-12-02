@@ -1,9 +1,11 @@
 ---
 name: domain-go-gates
-description: 맑은소프트 Go 웹 저장소의 테스트·게이트·완료 판정 규칙(GO-TST-*·GO-WF-01~05) 체크리스트 — 실DB 테스트 skip 0, 역할×경로·IDOR 매트릭스, 검사기 자기시험, make gate·결과 메타, 실기 증빙, 완료 조건·리뷰 라운드. qa-engineer가 Go 테스트를 설계·실행할 때, devops가 게이트·CI를 구성할 때, backend-dev가 슬라이스 완료를 보고할 때 사용한다.
+description: malgngo-core를 쓰지 않는 기존 Go 웹 저장소의 테스트·게이트·완료 판정 체크리스트(GO-TST-*·GO-WF) — 실DB skip 0, 매트릭스, 검사기 자기시험, make gate, 실기 증빙. 워크스페이스에 malgngo-core가 있을 때만 쓰며, domain-go-new-repo가 기존 저장소 트랙으로 판정한 뒤 qa-engineer·devops·backend-dev가 사용한다.
 ---
 
 # Go 테스트·게이트·완료 판정
+
+**전제**: 같은 워크스페이스에 malgngo-core가 있을 때만 쓴다 — 먼저 Skill `domain-go-new-repo`의 코어 가용성 게이트와 트랙 판정을 거친다(없으면 Go 스킬을 쓰지 않고 알리고 멈춘다). 이 스킬은 **기존 저장소 트랙 전용**이다: malgngo-core 프로젝트면 이 스킬을 따르지 않고 `domain-go-new-repo`의 `core-track.md`를 따른다.
 
 **원칙(AIF)**: 실행하지 않은 것은 통과가 아니다 — 게이트 skip은 0, 결과에는 커밋·dirty·해시 메타(AIF-05). 검사기가 헛돌지 않는지도 검사한다 — 위반 샘플을 못 잡으면 검사기가 FAIL(AIF-04).
 
@@ -14,7 +16,7 @@ description: 맑은소프트 Go 웹 저장소의 테스트·게이트·완료 �
 - 슬라이스 범위·완료 조건·리뷰 라운드를 판단할 때 → `${CLAUDE_PLUGIN_ROOT}/knowledge/go-web/ai-workflow.md`
 - 매트릭스가 읽어 올 라우트 표·스펙 대조를 볼 때 → `${CLAUDE_PLUGIN_ROOT}/knowledge/go-web/api-contract.md`
 - 미결 4(원격 CI)와 표기를 확인할 때 → `${CLAUDE_PLUGIN_ROOT}/knowledge/go-web/principles.md`
-- 그 밖의 작업 유형은 Skill `domain-go-new-repo`의 "go-web knowledge 지도"를 본다.
+- 그 밖의 작업 유형은 Skill `domain-go-new-repo`의 `legacy-index.md` "go-web knowledge 지도"를 본다.
 
 ## 절차
 1. 슬라이스 범위를 확인한다: 수직 기능 하나, 라우트 1~3개·스펙·마이그레이션·매트릭스 포함 테스트를 한 브랜치·한 워크트리에(GO-WF-01).
