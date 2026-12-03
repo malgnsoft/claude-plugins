@@ -31,4 +31,3 @@
 
 ## 적용 이력 (Application Log)
 - 2026-08-11 / target_id: malgnai-hub-oauth-device-auth-design / 1차 (review-malgnai-hub-oauth-device-auth-design-2026-08-11.md): 저장소 간 이관 발견가능성 최초 검증
-- 2026-12-02 / target_id: go-skill-core-router-20261202 / 1차 (응답 본문으로 반환(보고서 파일 미작성)): 라우터→core-track→코어 가이드 도달 실측. 게이트를 저장소 루트·.claude/worktrees 안·코어 없는 scratch에서 test -f로 재현(워크트리 안 거짓 FAIL), 완료조건 기동 명령이 프로젝트 CLAUDE.md '명령'에 없음.
