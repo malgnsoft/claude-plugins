@@ -1,5 +1,0 @@
-// package github.com/hopegiver/malgngo-core/dbx/sqlite/sqlitetest
-func Engine(t testing.TB, appFS fs.FS) spi.Engine
-func EngineOf[Q any](db *dbx.DB[Q]) spi.Engine
-func NewWith[X, Q any](t testing.TB, appFS fs.FS, o sqlite.Options, newQ func(X) Q) *dbx.DB[Q]
-func New[X, Q any](t testing.TB, appFS fs.FS, newQ func(X) Q) *dbx.DB[Q]

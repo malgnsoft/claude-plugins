@@ -1,9 +1,0 @@
-// package github.com/hopegiver/malgngo-core/app/apptest
-func New[X, Q, D any](t testing.TB, spec app.Spec, newQ func(X) Q, newDeps func(*dbx.DB[Q], clock.Clock) D, register func(*route.Registry, D), opts ...Option) *App[Q]
-func WithClock(c clock.Clock) Option
-func WithConfig(f func(*config.Server)) Option
-func WithLogWriter(w io.Writer) Option
-func WithMaxBody(n int64) Option
-method (*App[Q]) Login(t testing.TB, userID string) *http.Cookie
-type App[Q any] struct { Handler http.Handler; DB *dbx.DB[Q]; Registry *route.Registry; Auth *auth.Manager; Clock clock.Clock }
-type Option func(*options)

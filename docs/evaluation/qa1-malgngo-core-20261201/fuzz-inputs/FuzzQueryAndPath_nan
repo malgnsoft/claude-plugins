@@ -1,3 +1,0 @@
-go test fuzz v1
-string("1")
-string("a=1&e=x&d=NaN")

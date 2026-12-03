@@ -1,6 +1,0 @@
-// package github.com/hopegiver/malgngo-core/check
-func Errors(vs []Violation) []Violation
-func Format(vs []Violation) string
-func Run(o Options) ([]Violation, error)
-type Options = checks.Options
-type Violation = checks.Violation

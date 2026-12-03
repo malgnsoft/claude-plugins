@@ -1,8 +1,0 @@
-// package github.com/hopegiver/malgngo-core/migrate
-const AppLine = "app"
-const CoreLine = "core"
-const CoreMinCompatible = 1
-func Core(eng spi.Engine) fs.FS
-func Latest(fsys fs.FS) (int, error)
-func Up(ctx context.Context, eng spi.Engine, line string, fsys fs.FS) ([]int, error)
-func Version(ctx context.Context, eng spi.Engine, line string) (int, error)

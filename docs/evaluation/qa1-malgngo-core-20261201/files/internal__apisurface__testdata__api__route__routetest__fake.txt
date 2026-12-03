@@ -1,2 +1,0 @@
-// package github.com/hopegiver/malgngo-core/route/routetest/fake
-type Row struct { ID int64 }

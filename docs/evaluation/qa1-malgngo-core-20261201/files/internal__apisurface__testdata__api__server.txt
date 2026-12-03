@@ -1,9 +1,0 @@
-// package github.com/hopegiver/malgngo-core/server
-func New(o Options) (*Server, error)
-method (*Server) CheckSchema(ctx context.Context) (ahead []string, err error)
-method (*Server) Handler() http.Handler
-method (*Server) Run(ctx context.Context) error
-method (*Server) Serve(ctx context.Context, ln net.Listener) error
-type Options struct { Config config.Server; Logger *slog.Logger; API http.Handler; Auth []*auth.Manager; Engine spi.Engine; Schemas []Schema }
-type Schema struct { Line string; MinCompatible int; Migrations fs.FS }
-type Server struct {  }

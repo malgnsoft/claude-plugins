@@ -1,7 +1,0 @@
-// package github.com/hopegiver/malgngo-core/dbx/mysql/mysqltest
-func DSN() string
-func Engine(t testing.TB, appFS fs.FS) spi.Engine
-func EngineOf[Q any](db *dbx.DB[Q]) spi.Engine
-func NewWith[X, Q any](t testing.TB, appFS fs.FS, o mysql.Options, newQ func(X) Q) *dbx.DB[Q]
-func New[X, Q any](t testing.TB, appFS fs.FS, newQ func(X) Q) *dbx.DB[Q]
-func Reset(t testing.TB)
